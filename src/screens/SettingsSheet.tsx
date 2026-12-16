@@ -1,10 +1,46 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Sheet, Toggle } from "../components/ui";
 import { useAuth } from "../lib/auth";
 import { resetAll, updateSettings, useStore } from "../lib/store";
 import { isValidUpiId } from "../lib/upi";
 import { speechSupported } from "../lib/voice";
-import { engine, stopListening } from "../lib/voiceController";
+import { engine, stopListening, toggleListening, useVoice } from "../lib/voiceController";
+
+/** Shows what the microphone is doing right now: on/off, words heard, errors. */
+function MicCheck() {
+  const voice = useVoice();
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 500);
+    return () => clearInterval(t);
+  }, []);
+  const events = engine.recentEvents().slice(0, 8);
+  const ago = (at: number) => {
+    const s = Math.round((Date.now() - at) / 1000);
+    return s < 60 ? `${s}s` : `${Math.round(s / 60)}m`;
+  };
+  return (
+    <div className="card mic-check">
+      <div className="row" style={{ justifyContent: "space-between" }}>
+        <b>Mic check</b>
+        <button className="btn sm" onClick={toggleListening}>{engine.listening ? "Turn mic off" : "Turn mic on"}</button>
+      </div>
+      <div className="small">
+        Mic: <b>{voice.status === "error" ? "problem" : engine.listening ? (voice.asleep ? "sleeping" : "on") : "off"}</b>
+        {voice.error && <span style={{ color: "#fca5a5" }}> · {voice.error}</span>}
+      </div>
+      <div className="small">Hearing now: <b>{voice.interim || "—"}</b></div>
+      {events.length > 0 && (
+        <div className="mic-log">
+          {events.map((e, i) => (
+            <div key={i}><span className="muted">{ago(e.at)} ago</span> {e.text}</div>
+          ))}
+        </div>
+      )}
+      <div className="small muted">Speak and watch: “speech started” then “heard: …” should appear. If nothing changes, reload the page.</div>
+    </div>
+  );
+}
 
 export default function SettingsSheet({ onClose }: { onClose: () => void }) {
   const s = useStore((st) => st.settings);
@@ -69,6 +105,7 @@ export default function SettingsSheet({ onClose }: { onClose: () => void }) {
           <option value="kn-IN">Kannada (ಕನ್ನಡ)</option>
           <option value="en-IN">English (India) – for mixed speech</option>
         </select>
+        <MicCheck />
 
         <div className="note small">
           🔒 Privacy: the app keeps no recordings. Bills stay on this phone. Chrome's speech recognition sends the audio to Google to

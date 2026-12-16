@@ -51,10 +51,24 @@ export class VoiceEngine {
   private lastFinalAt = 0;
   private restartTimer: number | undefined;
   private watchdog: number | undefined;
+  /** sessions that ended almost at once, in a row: back off instead of spinning */
+  private quickEnds = 0;
+  /** the same hard error ("network", "audio-capture") in a row */
+  private badErrors = 0;
+  private log: { at: number; text: string }[] = [];
 
   constructor(cb: VoiceCallbacks, lang = "kn-IN") {
     this.cb = cb;
     this.lang = lang;
+  }
+
+  /** What the microphone did lately (Settings → Mic check). */
+  recentEvents() {
+    return this.log;
+  }
+
+  private note(text: string) {
+    this.log = [{ at: Date.now(), text }, ...this.log].slice(0, 30);
   }
 
   setLang(lang: string) {
@@ -68,6 +82,13 @@ export class VoiceEngine {
 
   async start() {
     if (this.want) return;
+    // Only one engine may use the microphone. When the app's code is updated
+    // while the page stays open, an old engine can still be running: two
+    // recognisers then cancel each other and nothing is heard. Stop the old one.
+    const w = window as unknown as { __lekkaEngine?: VoiceEngine };
+    if (w.__lekkaEngine && w.__lekkaEngine !== this) w.__lekkaEngine.stop();
+    w.__lekkaEngine = this;
+    this.note("mic on");
     this.want = true;
     this.cb.onStatus("listening");
     if (!isPhone) this.startMeter();
@@ -81,6 +102,7 @@ export class VoiceEngine {
   }
 
   stop() {
+    if (this.want) this.note("mic off");
     this.want = false;
     clearTimeout(this.restartTimer);
     clearInterval(this.watchdog);
@@ -123,6 +145,7 @@ export class VoiceEngine {
     if (!first || (first === this.lastFinal && now - this.lastFinalAt < 2500)) return;
     this.lastFinal = first;
     this.lastFinalAt = now;
+    this.note(`heard: ${first}`);
     this.cb.onFinal(alts.filter(Boolean));
   }
 
@@ -140,8 +163,11 @@ export class VoiceEngine {
     rec.continuous = !isPhone;
     rec.interimResults = true;
     rec.maxAlternatives = 3;
+    const startedAt = Date.now();
+    rec.onaudiostart = () => this.note("listening");
     rec.onspeechstart = () => {
       this.speaking = true;
+      this.note("speech started");
     };
     rec.onspeechend = () => {
       this.speaking = false;
@@ -149,6 +175,10 @@ export class VoiceEngine {
     rec.onresult = (e: any) => {
       if (settled) return;
       clearTimeout(settleTimer);
+      if (this.badErrors) {
+        this.badErrors = 0;
+        this.cb.onStatus("listening"); // working again: clear the warning
+      }
       let interim = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const r = e.results[i];
@@ -163,6 +193,7 @@ export class VoiceEngine {
         settleTimer = window.setTimeout(() => {
           if (this.rec !== rec || settled || !unconfirmed || !this.want) return;
           settled = true;
+          this.note("used before Google confirmed (faster)");
           const text = unconfirmed;
           unconfirmed = "";
           this.deliver([text]);
@@ -179,6 +210,18 @@ export class VoiceEngine {
       }
     };
     rec.onerror = (e: any) => {
+      if (e.error !== "no-speech" && e.error !== "aborted") this.note(`error: ${e.error}`);
+      if (e.error === "network" || e.error === "audio-capture") {
+        // keep retrying, but tell the shopkeeper why nothing is heard
+        if (++this.badErrors >= 2) {
+          this.cb.onStatus(
+            "error",
+            e.error === "network"
+              ? "No internet — Kannada voice needs internet. Type or scan meanwhile."
+              : "No microphone found. Check the mic or earbuds.",
+          );
+        }
+      }
       if (e.error === "not-allowed" || e.error === "service-not-allowed") {
         this.want = false;
         clearInterval(this.watchdog);
@@ -197,8 +240,13 @@ export class VoiceEngine {
       this.speaking = false;
       if (unconfirmed && this.want) this.deliver([unconfirmed]);
       unconfirmed = "";
-      // restart at once: words spoken while it is off are lost
-      if (this.want) this.restartTimer = window.setTimeout(() => this.want && !this.running && this.spawn(), 0);
+      // Restart quickly (words said while it is off are lost) — but if sessions
+      // keep ending at once (mic busy, no network), slow down instead of spinning.
+      const lived = Date.now() - startedAt;
+      this.quickEnds = lived < 400 && !settled ? this.quickEnds + 1 : 0;
+      if (this.quickEnds === 3) this.note("mic keeps stopping · retrying slower");
+      const delay = this.quickEnds >= 3 ? Math.min(3000, 250 * 2 ** (this.quickEnds - 2)) : 120;
+      if (this.want) this.restartTimer = window.setTimeout(() => this.want && !this.running && this.spawn(), delay);
     };
     if (this.rec && this.rec !== rec) {
       try {
@@ -213,6 +261,7 @@ export class VoiceEngine {
       rec.start();
     } catch {
       // the previous one is still closing: try again shortly (the watchdog is the backstop)
+      this.note("start failed · retrying");
       this.running = false;
       clearTimeout(this.restartTimer);
       this.restartTimer = window.setTimeout(() => this.want && !this.running && this.spawn(), 250);

@@ -87,6 +87,10 @@ export const engine = new VoiceEngine(
   getState().settings.lang,
 );
 
+// When the code is updated while the app is open (development), switch the old
+// engine off so it can't fight the new one for the microphone.
+if (import.meta.hot) import.meta.hot.dispose(() => engine.stop());
+
 /** Called by each page when it opens. Pages without voice stop the microphone. */
 export function setVoiceContext(c: VoiceContext) {
   context = c;
