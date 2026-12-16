@@ -4,7 +4,7 @@ Two models turn a shopkeeper's speech into a bill:
 
 | Step | What | Where it runs | Status |
 |---|---|---|---|
-| 1. Speech → text | Chrome's recogniser today; Lekka's own Kannada/Hindi model (IndicConformer) in `asr/` | phone / server | own model: being built in `asr/` (separate session) |
+| 1. Speech → text | Chrome's recogniser today; Lekka's own server (Kannada Whisper, IndicConformer optional) in `asr/` | phone / server | server built (`asr/README.md`); not yet called by the app |
 | 2. Text → bill | **Bill-understanding model** (this folder) | on the phone, offline | trained, in use |
 | 3. Learning loop | corrections and saved bills → training data → retrain | phone → this PC | in use |
 
@@ -27,7 +27,7 @@ Pointing each amount at the next or previous item is what makes any word order
 work, also mixed in one sentence. The app's own number/unit/item code
 (`numbers.ts`, `parser.ts`) turns the tagged words into values, so the model only
 learns *structure*. The hand-written rules stay as the fallback: the model is
-used when it is at least 80 % sure of every word that matters
+used when it is at least 70 % sure of every word that matters
 (`src/ml/understand.ts`). Commands (Hey Lekka, total, hold, cancel, price
 changes) always come from the rules.
 
@@ -94,13 +94,14 @@ Settings → **Save voice clips** (off by default). When Lekka records audio its
 {"id": "…", "at": 1765900000000, "text": "eradu kg sakkare", "mime": "audio/webm;codecs=opus", "audio_base64": "…"}
 ```
 
-`text` is what was billed after the shopkeeper's corrections, so it can be used
-as the transcript for fine-tuning speech recognition. (Chrome's recogniser can't
+`text` must be the words that were said (the recogniser's text as the
+shopkeeper corrected it), not the bill lines: it is the transcript for
+fine-tuning speech recognition (`asr/finetune.py`). (Chrome's recogniser can't
 share the microphone on phones, so clips come only from Lekka's own recogniser.)
 
 ## What is not done yet
 
 - Syncing learning data from shops automatically (needs the server + sign-in);
   today it's an export file.
-- Speech recognition model: `asr/` (separate session).
+- The app calling the speech server in `asr/` and saving voice clips.
 - Replacing an item by voice ("uddina bele alla, kadale bele").

@@ -9,6 +9,13 @@ phone-qr.png
 ml/.venv
 ml/data/
 ml/runs/
+# speech recognition: environment, downloaded/trained models, shop voice clips
+asr/.venv
+asr/data/
+asr/models/
+asr/runs/
+__pycache__/
+.pytest_cache/
 # your own voice recordings stay on this laptop
 voice-tests/*
 !voice-tests/SCRIPT.md

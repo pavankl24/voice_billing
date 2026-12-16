@@ -1,0 +1,6 @@
+# For convert_model.py and finetune.py, on top of requirements.txt.
+# CPU torch (small download); for the RTX GPU use the cu128 index instead of cpu.
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+transformers>=4.44
+# IndicConformer engine (LEKKA_ASR_ENGINE=indic) also needs:  torchaudio onnxruntime
