@@ -1,0 +1,97 @@
+export type Unit = "kg" | "litre";
+
+export interface Variant {
+  id: string;
+  /** e.g. "250 g", "500 ml", "₹10" */
+  label: string;
+  /** Size in grams (weight) or millilitres (volume); 0 when the pack has no size (e.g. a ₹10 biscuit) */
+  size: number;
+  price: number;
+  /** EAN/UPC printed on the pack, linked by scanning once */
+  barcode?: string;
+}
+
+export interface Product {
+  id: string;
+  /** English name, shown under the Kannada name */
+  name: string;
+  /** Kannada name in Kannada script */
+  kn: string;
+  /** Spoken names: Latin spellings and Kannada script. Learned aliases are added here too. */
+  aliases: string[];
+  type: "loose" | "packed";
+  /** Loose only: what the price is per */
+  unit?: Unit;
+  /** Loose only: price per kg or litre */
+  price?: number;
+  /** Packed only */
+  variants?: Variant[];
+  /** Packed only: used when no size is spoken ("ondu packet haalu" → 500 ml). Without it the app asks. */
+  defaultVariantId?: string;
+}
+
+export interface BillLine {
+  id: string;
+  productId: string;
+  /** Packed: chosen variant. Undefined means the owner still has to pick one. */
+  variantId?: string;
+  /** Loose: kg or litre. Packed: number of packets. */
+  qty: number;
+  /** Price per unit (per kg/litre for loose, per packet for packed) at the time of billing */
+  rate: number;
+  amount: number;
+  /** What was heard for this line, used to learn new aliases on correction */
+  heard: string;
+  /** true when the match was uncertain or a variant is missing: shown in yellow */
+  check: boolean;
+  /** Loose items billed by rupee amount ("hattu rupayi kothambari") */
+  byAmount?: boolean;
+}
+
+export interface Payments {
+  cash: number;
+  upi: number;
+  credit: number;
+}
+
+export interface Bill {
+  id: string;
+  createdAt: number;
+  lines: BillLine[];
+  total: number;
+  payments: Payments;
+  customerId?: string;
+  practice?: boolean;
+}
+
+export interface Customer {
+  id: string;
+  name: string;
+  phone?: string;
+}
+
+export interface KhataEntry {
+  id: string;
+  customerId: string;
+  createdAt: number;
+  /** positive = credit given (customer owes more), negative = payment received */
+  amount: number;
+  method?: "cash" | "upi";
+  billId?: string;
+  note?: string;
+}
+
+export interface Settings {
+  shopName: string;
+  upiId: string;
+  ownerPin: string;
+  /** Always listening; "Hey Lekka" starts a bill. Off = tap the orb. */
+  wakeWord: boolean;
+  /** Open a bill by itself when an item is clearly said (no "Hey Lekka" needed) */
+  autoStart: boolean;
+  speakTotal: boolean;
+  beep: boolean;
+  practice: boolean;
+  lang: string;
+  setupDone: boolean;
+}

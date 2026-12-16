@@ -1,0 +1,11 @@
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+import basicSsl from "@vitejs/plugin-basic-ssl";
+
+// `npm run phone` serves over HTTPS on your Wi-Fi (port 5181) so Chrome on a phone
+// allows the microphone and camera. It uses a self-signed certificate, so the phone
+// shows a warning once: tap Advanced → Proceed.
+export default defineConfig(({ mode }) => ({
+  plugins: [react(), ...(mode === "phone" ? [basicSsl()] : [])],
+  server: { port: mode === "phone" ? 5181 : 5180, strictPort: true },
+}));

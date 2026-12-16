@@ -1,0 +1,227 @@
+// Connects the voice engine to the app: every spoken (or typed) phrase comes here
+// and goes to the page that is open: billing, payment, or the Items page.
+import { useSyncExternalStore } from "react";
+import { addHeard, applyActions, billTotal, startSession, type Feedback } from "./billing";
+import { parseItemsCommand, type ItemsCommand } from "./itemsVoice";
+import { keyWords } from "./kannada";
+import { hasWake, isStopCommand, parsePayment, parseUtterance, type ParseResult, type PaymentSpeech } from "./parser";
+import { beep, speak } from "./sound";
+import { getState } from "./store";
+import type { Product, Variant } from "./types";
+import { VoiceEngine, type VoiceStatus } from "./voice";
+
+export type VoiceContext = "bill" | "items" | "off";
+
+export interface VoiceState {
+  status: VoiceStatus;
+  interim: string;
+  error?: string;
+  toast?: Feedback & { id: number };
+  pendingPrice?: { product: Product; variant?: Variant; price: number };
+  /** "Lekka stop": still listening, but only for "Hey Lekka" (like Siri) */
+  asleep: boolean;
+}
+
+let vs: VoiceState = { status: "off", interim: "", asleep: false };
+let context: VoiceContext = "off";
+const listeners = new Set<() => void>();
+const emit = (patch: Partial<VoiceState>) => {
+  vs = { ...vs, ...patch };
+  listeners.forEach((l) => l());
+};
+
+export function useVoice(): VoiceState {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => vs,
+  );
+}
+
+function makeBus<T>() {
+  const ls = new Set<(v: T) => void>();
+  return {
+    on(l: (v: T) => void) {
+      ls.add(l);
+      return () => {
+        ls.delete(l);
+      };
+    },
+    emit: (v: T) => ls.forEach((l) => l(v)),
+  };
+}
+const paymentBus = makeBus<PaymentSpeech>();
+const itemsBus = makeBus<ItemsCommand>();
+export const onVoicePayment = paymentBus.on;
+export const onItemsCommand = itemsBus.on;
+
+let toastId = 0;
+export function toast(f: Feedback) {
+  emit({ toast: { ...f, id: ++toastId } });
+}
+
+export const engine = new VoiceEngine(
+  {
+    onFinal: (alts) => handleSpeech(alts),
+    onInterim: (text) => emit({ interim: text }),
+    onStatus: (status, error) => emit({ status, error }),
+  },
+  getState().settings.lang,
+);
+
+/** Called by each page when it opens. Pages without voice stop the microphone. */
+export function setVoiceContext(c: VoiceContext) {
+  context = c;
+  emit({ interim: "" });
+  if (c === "off") stopListening();
+}
+
+/** Bill page: with the wake word on, listen all the time without any tap. */
+export function autoListen() {
+  const s = getState().settings;
+  if (s.wakeWord && !engine.listening && vs.status !== "error") {
+    engine.setLang(s.lang);
+    engine.start();
+  }
+}
+
+function score(r: ParseResult): number {
+  let n = 0;
+  for (const a of r.actions) n += a.type === "add" ? (a.item.sure ? 3 : 1) : 2;
+  return n;
+}
+
+/** Handle one finished phrase (from speech, with alternatives, or typed). */
+export function handleSpeech(alternatives: string[]) {
+  let text = alternatives[0] ?? "";
+  emit({ interim: "" });
+  if (!text.trim()) return;
+  const s = getState();
+  engine.pulse(0.9);
+
+  // "Lekka stop": go to sleep — keep listening, but only for "Hey Lekka".
+  // On the Items page (tap-to-talk) it simply turns the mic off.
+  if (alternatives.some(isStopCommand)) {
+    if (s.settings.beep) beep("end");
+    if (context === "bill") {
+      emit({ asleep: true });
+      toast({ kind: "info", text: 'Sleeping · say "Hey Lekka" to wake' });
+    } else {
+      stopListening();
+      toast({ kind: "info", text: "Mic off · tap the orb to start again" });
+    }
+    return;
+  }
+
+  // Asleep: ignore everything until the wake word is heard.
+  if (vs.asleep) {
+    const woke = alternatives.find((a) => hasWake(keyWords(a)));
+    if (!woke) return;
+    emit({ asleep: false });
+    toast({ kind: "ok", text: "Listening again" });
+    alternatives = [woke, ...alternatives.filter((a) => a !== woke)];
+    text = woke;
+    if (s.session.status !== "idle") {
+      if (s.settings.beep) beep("start");
+      // a wake phrase that also carries items ("Hey Lekka, ondu haalu") goes on below
+      if (parseUtterance(woke, s.products).actions.every((a) => a.type === "start")) return;
+    }
+  }
+
+  if (context === "items") {
+    for (const alt of alternatives) {
+      const cmd = parseItemsCommand(alt, s.products);
+      if (cmd) {
+        itemsBus.emit(cmd);
+        if (s.settings.beep) beep("ok");
+        return;
+      }
+    }
+    toast({ kind: "info", text: `Heard: “${text}”` });
+    return;
+  }
+
+  if (s.session.status === "review") {
+    for (const alt of alternatives) {
+      const p = parsePayment(alt);
+      if (p) {
+        paymentBus.emit(p);
+        if (s.settings.beep) beep("ok");
+        addHeard(alt, "command");
+        return;
+      }
+    }
+    addHeard(text, "ignored");
+    return;
+  }
+
+  // pick the alternative that makes the most sense as billing
+  let best = parseUtterance(text, s.products);
+  let bestText = text;
+  for (const alt of alternatives.slice(1)) {
+    const r = parseUtterance(alt, s.products);
+    if (score(r) > score(best)) {
+      best = r;
+      bestText = alt;
+    }
+  }
+
+  if (best.ignored) {
+    addHeard(bestText, "ignored");
+    return;
+  }
+
+  const waiting = s.session.status === "idle" && !best.actions.some((a) => a.type === "start");
+  const clearItem = best.actions.some((a) => a.type === "add" && a.item.sure);
+  if (waiting && clearItem && s.settings.autoStart) {
+    // the first clearly spoken item opens the bill by itself
+    best = { ...best, actions: [{ type: "start" }, ...best.actions] };
+  } else if (waiting && best.actions.some((a) => a.type === "add")) {
+    addHeard(bestText, "waiting");
+    toast({ kind: "warn", text: 'Say "Hey Lekka" first to start a bill' });
+    if (s.settings.beep) beep("warn");
+    return;
+  }
+
+  const res = applyActions(best.actions);
+  const anyCheck = best.actions.some((a) => a.type === "add" && !a.item.sure);
+  addHeard(bestText, res.added ? (anyCheck ? "check" : "added") : "command");
+  res.feedback.forEach(toast);
+
+  const st = getState().settings;
+  if (res.priceChange) emit({ pendingPrice: res.priceChange });
+  if (best.actions.some((a) => a.type === "start") && !res.added && st.beep) beep("start");
+  else if (res.ended) {
+    if (st.beep) beep("end");
+    const total = billTotal(getState().session.lines);
+    if (st.speakTotal) speak(`ಒಟ್ಟು ${total} ರೂಪಾಯಿ`, `Total ${total} rupees`);
+  } else if (res.added && st.beep) beep(anyCheck ? "warn" : "ok");
+}
+
+export function clearPendingPrice() {
+  emit({ pendingPrice: undefined });
+}
+
+/** Orb button: start or stop listening. Without the wake word, a tap also opens a bill. */
+export function toggleListening() {
+  if (vs.asleep && engine.listening) {
+    emit({ asleep: false }); // tapping a sleeping orb wakes it
+    return;
+  }
+  if (engine.listening) {
+    engine.stop();
+    return;
+  }
+  const s = getState();
+  emit({ error: undefined, asleep: false });
+  engine.setLang(s.settings.lang);
+  if (context === "bill" && !s.settings.wakeWord && s.session.status === "idle") startSession();
+  engine.start();
+}
+
+export function stopListening() {
+  if (engine.listening) engine.stop();
+  if (vs.asleep) emit({ asleep: false });
+}
