@@ -156,6 +156,30 @@ describe("payment", () => {
   });
 });
 
+describe("rice phrases from the shop test", () => {
+  it.each([
+    ["akki ardha kg", 0.5],
+    ["akki arda kg", 0.5],
+    ["akki arda kilo", 0.5],
+    ["ardha kg akki", 0.5],
+    ["akki 1 kg", 1],
+    ["akki ondu kg", 1],
+    ["ondu kg akki", 1],
+    ["ಅಕ್ಕಿ ಅರ್ಧ ಕೆಜಿ", 0.5],
+    ["ಅಕ್ಕಿ 1 ಕೆಜಿ", 1],
+    ["ಅಕ್ಕಿ ಒಂದು ಕೆಜಿ", 1],
+    ["ಅರ್ಧ ಕೆಜಿ ಅಕ್ಕಿ", 0.5],
+    ["Akki 1kg", 1],
+    ["akki", 1],
+  ])("%s → rice %s kg", (t, kg) => {
+    const items = adds(t);
+    expect(items).toHaveLength(1);
+    expect(items[0].product.name).toMatch(/Rice/);
+    expect(items[0].qty).toBe(kg);
+    expect(items[0].sure).toBe(true);
+  });
+});
+
 describe("stop word", () => {
   it.each(["Lekka stop", "ಲೆಕ್ಕ ನಿಲ್ಲಿಸು", "mic off", "hey lekka saaku", "ಯಲಕ್ಕ ಸ್ಟಾಪ್", "ಏಲಕ್ಕಿ ಸ್ಟಾಪ್"])("%s stops listening", (t) => {
     expect(isStopCommand(t)).toBe(true);

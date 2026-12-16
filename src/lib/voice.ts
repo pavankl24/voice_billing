@@ -30,6 +30,22 @@ const SR: any =
 
 export const speechSupported = Boolean(SR);
 
+const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
+/** iPhone / iPad: every browser there is Safari underneath; only Safari itself has speech recognition. */
+export const isIOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && typeof document !== "undefined" && "ontouchend" in document);
+
+/** Firefox (and some others) have no speech recognition at all: say so plainly. */
+export const noSpeechMessage = isIOS
+  ? "On iPhone, voice works in Safari: open this same address in Safari (and turn on Settings → Siri → Dictation). You can type here."
+  : /Firefox\//.test(ua)
+    ? "Firefox can't turn speech into text. Open Lekka in Chrome (or Edge) for voice. You can type here."
+    : "This browser can't turn speech into text. Open Lekka in Chrome for voice. You can type here.";
+
+/** The recogniser exists but doesn't do Kannada (some iPhones). */
+const noKannadaMessage = isIOS
+  ? "This iPhone can't recognise Kannada speech. In ⚙ Settings choose “English (India)” and speak the same words (akki ardha kg) — Lekka understands them."
+  : "This browser cannot recognise Kannada. Use Chrome on Android, or choose “English (India)” in ⚙ Settings.";
+
 // On phones, opening the microphone a second time for the level meter steals it
 // from speech recognition, which then stops after every phrase. So phones use
 // the recogniser's own sound events to animate the orb instead.
@@ -82,6 +98,12 @@ export class VoiceEngine {
 
   async start() {
     if (this.want) return;
+    if (!SR) {
+      // Don't show "Listening…" when nothing can ever be heard.
+      this.note("this browser has no speech recognition");
+      this.cb.onStatus("error", noSpeechMessage);
+      return;
+    }
     // Only one engine may use the microphone. When the app's code is updated
     // while the page stays open, an old engine can still be running: two
     // recognisers then cancel each other and nothing is heard. Stop the old one.
@@ -92,7 +114,6 @@ export class VoiceEngine {
     this.want = true;
     this.cb.onStatus("listening");
     if (!isPhone) this.startMeter();
-    if (!SR) return; // no recogniser: the typed input still works
     this.spawn();
     // Keep listening nonstop: if the recogniser ever stops on its own, start it again.
     clearInterval(this.watchdog);
@@ -229,7 +250,8 @@ export class VoiceEngine {
       } else if (e.error === "language-not-supported") {
         this.want = false;
         clearInterval(this.watchdog);
-        this.cb.onStatus("error", "This browser cannot recognise Kannada. Use Chrome on Android.");
+        this.note(`error: ${this.lang} not supported here`);
+        this.cb.onStatus("error", noKannadaMessage);
       }
       // "no-speech", "aborted", "network", "audio-capture": onend / watchdog restart it
     };

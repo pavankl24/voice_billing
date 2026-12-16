@@ -3,7 +3,7 @@ import { Sheet, Toggle } from "../components/ui";
 import { useAuth } from "../lib/auth";
 import { resetAll, updateSettings, useStore } from "../lib/store";
 import { isValidUpiId } from "../lib/upi";
-import { speechSupported } from "../lib/voice";
+import { noSpeechMessage, speechSupported } from "../lib/voice";
 import { engine, stopListening, toggleListening, useVoice } from "../lib/voiceController";
 
 /** Shows what the microphone is doing right now: on/off, words heard, errors. */
@@ -55,7 +55,7 @@ export default function SettingsSheet({ onClose }: { onClose: () => void }) {
           than your voice, so the app hears only you.
         </div>
         {!speechSupported && (
-          <div className="note warn">This browser has no speech recognition. Open the app in <b>Chrome on Android</b>. You can still type.</div>
+          <div className="note warn">{noSpeechMessage}</div>
         )}
 
         <label className="lbl">Shop name · ಅಂಗಡಿ ಹೆಸರು</label>
