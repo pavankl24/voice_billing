@@ -1,16 +1,20 @@
 // Connects the voice engine to the app: every spoken (or typed) phrase comes here
 // and goes to the page that is open: billing, payment, or the Items page.
 import { useSyncExternalStore } from "react";
-import { addHeard, applyActions, billTotal, startSession, type Feedback } from "./billing";
+import {
+  addHeard, applyActions, billTotal, findProduct, lineNeedingSize, startSession, updateLine, variantFromSpeech, type Feedback,
+} from "./billing";
 import { parseItemsCommand, type ItemsCommand } from "./itemsVoice";
 import { keyWords } from "./kannada";
-import { hasWake, isStopCommand, parsePayment, parseUtterance, type ParseResult, type PaymentSpeech } from "./parser";
+import { isNumberWord, unitOf } from "./numbers";
+import { findProducts, hasWake, isStopCommand, parsePayment, parseUtterance, type ParseResult, type PaymentSpeech } from "./parser";
 import { beep, speak } from "./sound";
 import { getState } from "./store";
 import type { Product, Variant } from "./types";
 import { VoiceEngine, type VoiceStatus } from "./voice";
 
-export type VoiceContext = "bill" | "items" | "off";
+/** bill: billing and payment · items: Items page · add: the + (add item) sheet · off: no mic */
+export type VoiceContext = "bill" | "items" | "add" | "off";
 
 export interface VoiceState {
   status: VoiceStatus;
@@ -54,8 +58,13 @@ function makeBus<T>() {
 }
 const paymentBus = makeBus<PaymentSpeech>();
 const itemsBus = makeBus<ItemsCommand>();
+const addBus = makeBus<string[]>();
 export const onVoicePayment = paymentBus.on;
 export const onItemsCommand = itemsBus.on;
+/** Run an Items-page command (set or say a price) from anywhere, e.g. the + sheet. */
+export const runItemsCommand = itemsBus.emit;
+/** The + sheet: every phrase heard, with the recogniser's alternatives. */
+export const onAddSpeech = addBus.on;
 
 let toastId = 0;
 export function toast(f: Feedback) {
@@ -67,6 +76,13 @@ export const engine = new VoiceEngine(
     onFinal: (alts) => handleSpeech(alts),
     onInterim: (text) => emit({ interim: text }),
     onStatus: (status, error) => emit({ status, error }),
+    // Use words early unless the phrase is clearly unfinished ("eradu kg …", "ondu …").
+    canSettle: (text) => {
+      if (context === "add") return true;
+      const words = keyWords(text);
+      const last = words[words.length - 1];
+      return Boolean(last) && !isNumberWord(last) && !unitOf(last);
+    },
   },
   getState().settings.lang,
 );
@@ -130,6 +146,11 @@ export function handleSpeech(alternatives: string[]) {
     }
   }
 
+  if (context === "add") {
+    addBus.emit(alternatives);
+    return;
+  }
+
   if (context === "items") {
     for (const alt of alternatives) {
       const cmd = parseItemsCommand(alt, s.products);
@@ -155,6 +176,24 @@ export function handleSpeech(alternatives: string[]) {
     }
     addHeard(text, "ignored");
     return;
+  }
+
+  // A pack waiting for its size ("Surf Excel — which size?"): a reply like
+  // "ondu kg", "ainooru gram", "70 rupayi" or "chikkadu" picks it.
+  const sizeLine = s.session.status === "active" ? lineNeedingSize(s) : undefined;
+  if (sizeLine) {
+    const product = findProduct(s, sizeLine.productId);
+    for (const alt of alternatives) {
+      if (findProducts(keyWords(alt), s.products).length) break; // names an item: normal billing below
+      const v = variantFromSpeech(product, alt);
+      if (v) {
+        updateLine(sizeLine.id, { variantId: v.id, check: false });
+        addHeard(alt, "command");
+        toast({ kind: "ok", text: `${product?.kn || product?.name} · ${v.label}` });
+        if (s.settings.beep) beep("ok");
+        return;
+      }
+    }
   }
 
   // pick the alternative that makes the most sense as billing
@@ -218,6 +257,14 @@ export function toggleListening() {
   emit({ error: undefined, asleep: false });
   engine.setLang(s.settings.lang);
   if (context === "bill" && !s.settings.wakeWord && s.session.status === "idle") startSession();
+  engine.start();
+}
+
+/** Start the mic now if it is off (the + sheet listens as soon as it opens). */
+export function listenNow() {
+  if (engine.listening) return;
+  emit({ error: undefined, asleep: false });
+  engine.setLang(getState().settings.lang);
   engine.start();
 }
 

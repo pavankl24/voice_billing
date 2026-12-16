@@ -28,6 +28,8 @@ export interface Product {
   variants?: Variant[];
   /** Packed only: used when no size is spoken ("ondu packet haalu" → 500 ml). Without it the app asks. */
   defaultVariantId?: string;
+  /** Set when the item was added from the common-items list (masterCatalog) */
+  catalogId?: string;
 }
 
 export interface BillLine {

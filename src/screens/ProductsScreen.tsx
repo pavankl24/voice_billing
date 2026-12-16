@@ -1,15 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
-import BarcodeLink from "../components/BarcodeLink";
+import AddProductSheet from "../components/AddProductSheet";
 import Scanner from "../components/Scanner";
-import VoiceOrb, { type OrbMode } from "../components/VoiceOrb";
 import { Icon, PinGate, Sheet } from "../components/ui";
-import { findByBarcode, money, setPrice } from "../lib/billing";
+import { money, setPrice } from "../lib/billing";
 import { keyWords } from "../lib/kannada";
 import { forgetAliases } from "../lib/parser";
 import { speak } from "../lib/sound";
-import { getState, setState, uid, useStore } from "../lib/store";
+import { setState, uid, useStore } from "../lib/store";
 import type { Product, Variant } from "../lib/types";
-import { engine, onItemsCommand, toast, toggleListening, useVoice } from "../lib/voiceController";
+import { onItemsCommand, toast } from "../lib/voiceController";
 
 export default function ProductsScreen() {
   const pin = useStore((s) => s.settings.ownerPin);
@@ -24,12 +23,10 @@ const unitShort = (p: Product) => (p.unit === "litre" ? "l" : "kg");
 
 function Products() {
   const products = useStore((s) => s.products);
-  const voice = useVoice();
   const [q, setQ] = useState("");
   const [editing, setEditing] = useState<Product | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
-  const [scanning, setScanning] = useState(false);
-  const [unknownCode, setUnknownCode] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
 
   const show = (id: string) => {
     setQ("");
@@ -38,12 +35,11 @@ function Products() {
     setTimeout(() => setFlash((f) => (f === id ? null : f)), 2500);
   };
 
-  // voice commands on this page
+  // price commands said in the + sheet ("sakkare bele 48", "togari bele eshtu?")
   useEffect(
     () =>
       onItemsCommand((cmd) => {
-        if (cmd.type === "scan") setScanning(true);
-        else if (cmd.type === "new") setEditing(cmd.draft);
+        if (cmd.type === "scan" || cmd.type === "new") setAdding(true);
         else if (cmd.type === "ask") {
           const p = cmd.product;
           show(p.id);
@@ -72,27 +68,13 @@ function Products() {
     );
   }, [products, q]);
 
-  const blank = (): Product => ({ id: uid(), name: "", kn: "", aliases: [], type: "loose", unit: "kg", price: 0 });
-
-  const onScan = (code: string) => {
-    setScanning(false);
-    const hit = findByBarcode(getState(), code);
-    if (hit) {
-      setEditing(hit.product);
-      return `${hit.product.name} · ${hit.variant.label}`;
-    }
-    setUnknownCode(code);
-    return `New barcode ${code}`;
-  };
-
-  const listening = voice.status === "listening";
-  const orbMode: OrbMode = voice.status === "error" ? "error" : listening ? "listening" : "off";
-
   return (
     <div>
       <div className="row" style={{ margin: "4px 0 12px" }}>
         <input className="field" placeholder="Search name or barcode" value={q} onChange={(e) => setQ(e.target.value)} />
-        <button className="btn primary" onClick={() => setEditing(blank())} aria-label="Add item"><Icon.plus /></button>
+        <button className="btn primary add-btn" onClick={() => setAdding(true)} aria-label="Add item by voice, scan or typing">
+          <Icon.plus /> <Icon.mic />
+        </button>
       </div>
       <div className="stack">
         {list.map((p) => (
@@ -113,37 +95,14 @@ function Products() {
         ))}
       </div>
 
-      <div className="voice-bar">
-        <button className="btn sm" onClick={() => setScanning(true)}>▮▯▮ Scan</button>
-        <VoiceOrb size={78} mode={orbMode} level={() => engine.level()} onTap={toggleListening} />
-        <div className="say-hint">
-          {voice.interim ? (
-            <b>{voice.interim}</b>
-          ) : voice.error ? (
-            voice.error
-          ) : listening ? (
-            <>Say <b>“sakkare bele 48”</b>, <b>“togari bele eshtu?”</b> or <b>“hosa product …”</b></>
-          ) : (
-            <>Tap the mic to change prices or add items by voice</>
-          )}
-        </div>
-      </div>
-
       {editing && <ProductSheet product={editing} onClose={() => setEditing(null)} />}
-      {scanning && <Scanner title="Scan a pack" onCode={onScan} onClose={() => setScanning(false)} />}
-      {unknownCode && (
-        <BarcodeLink
-          code={unknownCode}
-          onClose={() => setUnknownCode(null)}
-          onLinked={(pid) => {
-            setUnknownCode(null);
-            toast({ kind: "ok", text: "Barcode linked ✓" });
-            show(pid);
-          }}
-          onNew={() => {
-            const id = uid();
-            setEditing({ id, name: "", kn: "", aliases: [], type: "packed", variants: [{ id: `${id}-0`, label: "", size: 0, price: 0, barcode: unknownCode }] });
-            setUnknownCode(null);
+      {adding && (
+        <AddProductSheet
+          onClose={() => setAdding(false)}
+          onSaved={show}
+          onEdit={(p) => {
+            setAdding(false);
+            setEditing(p);
           }}
         />
       )}

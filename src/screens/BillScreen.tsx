@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import BarcodeLink from "../components/BarcodeLink";
 import Scanner from "../components/Scanner";
 import VoiceOrb, { type OrbMode } from "../components/VoiceOrb";
@@ -89,6 +89,21 @@ export default function BillScreen() {
 
   const editLine = session.lines.find((l) => l.id === editing);
 
+  // New lines are added at the bottom: scroll there so the shopkeeper sees them.
+  const linesRef = useRef<HTMLDivElement>(null);
+  const lineCount = useRef(session.lines.length);
+  useEffect(() => {
+    if (session.lines.length > lineCount.current) {
+      const el = linesRef.current;
+      el?.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    }
+    lineCount.current = session.lines.length;
+  }, [session.lines.length]);
+
+  // A pack whose size wasn't said ("Surf Excel"): ask right above the mic, always in view.
+  const sizeLine = [...session.lines].reverse().find((l) => !l.variantId && byId.get(l.productId)?.type === "packed");
+  const sizeProduct = sizeLine && byId.get(sizeLine.productId);
+
   return (
     <div className="bill-screen">
       {session.parked.length > 0 && (
@@ -102,7 +117,7 @@ export default function BillScreen() {
         </div>
       )}
 
-      <div className="bill-lines">
+      <div className="bill-lines" ref={linesRef}>
         {session.lines.length === 0 ? (
           <div className="empty">
             <div style={{ fontSize: 17, fontWeight: 700, color: "var(--text)", marginBottom: 6 }}>
@@ -119,6 +134,21 @@ export default function BillScreen() {
           ))
         )}
       </div>
+
+      {sizeLine && sizeProduct && (
+        <div className="size-ask">
+          <div>
+            <b>{sizeProduct.kn || sizeProduct.name}</b> — which size? <span className="small muted">Say it (“ondu kg”) or tap</span>
+          </div>
+          <div className="chips">
+            {sizeProduct.variants?.map((v) => (
+              <button key={v.id} className="chip" onClick={() => updateLine(sizeLine.id, { variantId: v.id, check: false })}>
+                {v.label} · {money(v.price)}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="heard">
         {session.heard.slice(0, 6).map((h) => (

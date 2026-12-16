@@ -1,5 +1,5 @@
 // Billing session: applies parsed voice actions to the current bill.
-import { forgetAliases, type Action, type ParsedItem } from "./parser";
+import { forgetAliases, readAtoms, type Action, type ParsedItem } from "./parser";
 import { keyWords } from "./kannada";
 import { getState, setState, uid, type State } from "./store";
 import type { Bill, BillLine, Payments, Product, Variant } from "./types";
@@ -56,6 +56,40 @@ export interface Feedback {
   text: string;
 }
 
+const SMALL = new Set(["chikka", "chikkadu", "ಚಿಕ್ಕ", "ಚಿಕ್ಕದು", "sanna", "ಸಣ್ಣ", "small", "chota", "chhota", "chotta"].flatMap(keyWords));
+const BIG = new Set(["dodda", "doddadu", "ದೊಡ್ಡ", "ದೊಡ್ಡದು", "big", "bada", "large"].flatMap(keyWords));
+
+/**
+ * Which pack the shopkeeper meant, answering "which size?":
+ *   "ondu kg" / "ainooru gram" / "ainooru" → by size
+ *   "eppattu rupayi" / "70"               → by price
+ *   "chikkadu" / "dodda"                  → smallest / biggest pack
+ */
+export function variantFromSpeech(product: Product | undefined, text: string): Variant | undefined {
+  const vs = product?.variants ?? [];
+  if (vs.length < 2) return undefined;
+  const words = keyWords(text);
+  for (const a of readAtoms(words)) {
+    if (a.unit === "g" || a.unit === "ml" || a.unit === "kg" || a.unit === "l") {
+      const size = a.unit === "kg" || a.unit === "l" ? a.value * 1000 : a.value;
+      const v = vs.find((x) => x.size === size);
+      if (v) return v;
+    } else if (a.unit === "rs" || a.unit === undefined) {
+      const v = vs.find((x) => x.price === a.value) ?? (a.unit ? undefined : vs.find((x) => x.size === a.value));
+      if (v) return v;
+    }
+  }
+  const sorted = [...vs].sort((a, b) => a.size - b.size || a.price - b.price);
+  if (words.some((w) => SMALL.has(w))) return sorted[0];
+  if (words.some((w) => BIG.has(w))) return sorted[sorted.length - 1];
+  return undefined;
+}
+
+/** The newest bill line that is a pack still waiting for its size. */
+export function lineNeedingSize(s: State): BillLine | undefined {
+  return [...s.session.lines].reverse().find((l) => !l.variantId && findProduct(s, l.productId)?.type === "packed");
+}
+
 export interface ApplyResult {
   feedback: Feedback[];
   /** a voice price change waiting for the owner to confirm */
@@ -103,6 +137,10 @@ export function applyActions(actions: Action[]): ApplyResult {
         if (!active) break;
         addItem(a.item);
         res.added++;
+        if (a.item.needsVariant) {
+          const sizes = a.item.product.variants?.map((v) => v.label).join(" · ");
+          res.feedback.push({ kind: "warn", text: `${a.item.product.kn || a.item.product.name}: which size? ${sizes}` });
+        }
         break;
       case "remove": {
         const line = [...s.session.lines].reverse().find((l) => l.productId === a.product.id);

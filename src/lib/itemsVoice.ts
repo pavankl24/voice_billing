@@ -39,6 +39,49 @@ function priceAtom(atoms: Atom[], exclude?: Atom): Atom | undefined {
   return atoms.find((a) => a.unit === "rs") ?? [...atoms].reverse().find((a) => a !== exclude && !a.unit);
 }
 
+export interface PriceSpeech {
+  price?: number;
+  /** pack size in g or ml ("ainooru gram" → 500, "ondu kg" → 1000) */
+  size?: number;
+  /** loose items: what the price is per ("… kg", "… litre") */
+  perUnit?: "kg" | "litre";
+  /** "sari", "save", "haudu", "ok" */
+  save: boolean;
+  /** "beda", "back", "cancel" */
+  back: boolean;
+}
+
+const SAVE = set("save", "ಸೇವ್", "sari", "ಸರಿ", "ok", "okay", "haudu", "ಹೌದು", "aaytu", "ಆಯ್ತು", "done", "haan");
+const BACK = set("beda", "ಬೇಡ", "back", "cancel", "hinde", "ಹಿಂದೆ", "illa", "ಇಲ್ಲ");
+
+/**
+ * The price step of adding an item:
+ *   "nalavattaidu"                → ₹45
+ *   "45 per kg" / "kg ge 45"      → ₹45 per kg
+ *   "ainooru gram eppattu"        → the 500 g pack costs ₹70
+ *   "nooru rupayi, sari"          → ₹100 and save
+ */
+export function readPriceSpeech(text: string): PriceSpeech {
+  const words = keyWords(text);
+  const has = (s: Set<string>) => words.some((w) => s.has(w));
+  const atoms = readAtoms(words.filter((w) => !PER.has(w)));
+  let sizeAtom = atoms.find((a) => a.unit === "g" || a.unit === "ml" || a.unit === "kg" || a.unit === "l");
+  let price = atoms.find((a) => a.unit === "rs") ?? [...atoms].reverse().find((a) => a !== sizeAtom && !a.unit);
+  // "45 kg" with no other number: 45 is the price per kg, not 45 kilos
+  if (!price && sizeAtom && (sizeAtom.unit === "kg" || sizeAtom.unit === "l") && sizeAtom.value >= 10) {
+    price = { value: sizeAtom.value };
+    sizeAtom = { value: 1, unit: sizeAtom.unit };
+  }
+  const out: PriceSpeech = { save: has(SAVE), back: has(BACK) && !price };
+  if (price && price.value > 0) out.price = price.value;
+  if (sizeAtom) {
+    out.size = sizeOf(sizeAtom);
+    if (sizeAtom.unit === "kg" || sizeAtom.unit === "g") out.perUnit = "kg";
+    else out.perUnit = "litre";
+  }
+  return out;
+}
+
 export function parseItemsCommand(text: string, catalog: Product[]): ItemsCommand | null {
   const toks = tokens(text);
   const words = toks.map((t) => t.key);

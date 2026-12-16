@@ -160,7 +160,11 @@ describe("stop word", () => {
   it.each(["Lekka stop", "ಲೆಕ್ಕ ನಿಲ್ಲಿಸು", "mic off", "hey lekka saaku", "ಯಲಕ್ಕ ಸ್ಟಾಪ್", "ಏಲಕ್ಕಿ ಸ್ಟಾಪ್"])("%s stops listening", (t) => {
     expect(isStopCommand(t)).toBe(true);
   });
-  it.each(["stop", "bus stop hatra", "eradu kg sakkare"])("%s does not", (t) => {
+  // the phone often drops "Lekka" and hears only "stop": said alone, it pauses too
+  it.each(["stop", "Stop", "ಸ್ಟಾಪ್", "ನಿಲ್ಲಿಸು", "stop stop"])("%s alone stops listening", (t) => {
+    expect(isStopCommand(t)).toBe(true);
+  });
+  it.each(["bus stop hatra", "eradu kg sakkare", "saaku", "ಸಾಕು", "illi stop maadi saaku", ""])("%s does not", (t) => {
     expect(isStopCommand(t)).toBe(false);
   });
 });

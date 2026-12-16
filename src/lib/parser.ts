@@ -288,14 +288,20 @@ export function parseUtterance(text: string, catalog: Product[]): ParseResult {
 
 const STOP = set("stop", "ಸ್ಟಾಪ್", "nillisu", "ನಿಲ್ಲಿಸು", "nillisi", "ನಿಲ್ಲಿಸಿ", "off", "ಆಫ್", "band", "ಬಂದ್", "sako", "ಸಾಕು", "saaku");
 const MIC = set("mic", "ಮೈಕ್", "maik", "listening", "kelu", "ಕೇಳು");
+// Said entirely on its own, these also pause the mic: the phone often misses
+// "Lekka" and hears only "stop". ("saaku" alone is left out on purpose:
+// customers say "saaku" — "that's enough" — all day.)
+const BARE_STOP = set("stop", "ಸ್ಟಾಪ್", "nillisu", "ನಿಲ್ಲಿಸು", "nillisi", "ನಿಲ್ಲಿಸಿ");
 
 /**
- * Stop word: "Lekka stop" · "Lekka nillisu" · "mic off" · "Hey Lekka saaku".
- * Needs the wake word (or "mic") together with a stop word, so a customer
- * saying just "stop" in the shop doesn't switch the microphone off.
+ * Stop word: "Lekka stop" · "Lekka nillisu" · "mic off" · "Hey Lekka saaku",
+ * or just "stop" / "nillisu" as the whole phrase. In a longer sentence a stop
+ * word needs the wake word (or "mic"), so "bus stop alli" doesn't pause it.
  */
 export function isStopCommand(text: string): boolean {
   const words = keyWords(text);
+  if (!words.length) return false;
+  if (words.length <= 2 && words.every((w) => BARE_STOP.has(w))) return true;
   const has = (s: Set<string>) => words.some((w) => s.has(w));
   return has(STOP) && (hasWake(words) || has(MIC));
 }

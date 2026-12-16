@@ -12,7 +12,18 @@ export interface VoiceCallbacks {
   onFinal: (alternatives: string[]) => void;
   onInterim: (text: string) => void;
   onStatus: (s: VoiceStatus, message?: string) => void;
+  /**
+   * May these words be used before the recogniser confirms them? (Say no when
+   * the phrase is clearly unfinished, e.g. it ends in "eradu kg".)
+   */
+  canSettle?: (text: string) => boolean;
 }
+
+/**
+ * Google confirms a phrase only after about 1–2 s of silence. When the words on
+ * screen have not changed for this long, use them at once: the reply feels instant.
+ */
+const SETTLE_MS = 900;
 
 const SR: any =
   typeof window !== "undefined" ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition : undefined;
@@ -66,7 +77,7 @@ export class VoiceEngine {
     clearInterval(this.watchdog);
     this.watchdog = window.setInterval(() => {
       if (this.want && !this.running) this.spawn();
-    }, 2500);
+    }, 1500);
   }
 
   stop() {
@@ -105,8 +116,24 @@ export class VoiceEngine {
     this.synthetic = Math.max(this.synthetic, v);
   }
 
+  /** Pass on a finished phrase once (Android sometimes delivers the same one twice). */
+  private deliver(alts: string[]) {
+    const first = alts[0] ?? "";
+    const now = Date.now();
+    if (!first || (first === this.lastFinal && now - this.lastFinalAt < 2500)) return;
+    this.lastFinal = first;
+    this.lastFinalAt = now;
+    this.cb.onFinal(alts.filter(Boolean));
+  }
+
   private spawn() {
     const rec: Rec = new SR();
+    // Words heard but not yet confirmed. On phones the recogniser sometimes
+    // closes without confirming the last phrase; then these words were lost and
+    // the shopkeeper had to say it twice. Now they are used when it closes.
+    let unconfirmed = "";
+    let settled = false; // words already used early: ignore this recogniser's late results
+    let settleTimer: number | undefined;
     rec.lang = this.lang;
     // Android Chrome's "continuous" mode repeats and drops results; one phrase per
     // session with an immediate restart (onend below) is the reliable way there.
@@ -120,20 +147,31 @@ export class VoiceEngine {
       this.speaking = false;
     };
     rec.onresult = (e: any) => {
+      if (settled) return;
+      clearTimeout(settleTimer);
       let interim = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const r = e.results[i];
         if (r.isFinal) {
           const alts: string[] = [];
           for (let j = 0; j < r.length; j++) alts.push(r[j].transcript.trim());
-          // the same final phrase delivered twice (an Android quirk) is used once
-          const first = alts[0] ?? "";
-          const now = Date.now();
-          if (first && first === this.lastFinal && now - this.lastFinalAt < 2500) continue;
-          this.lastFinal = first;
-          this.lastFinalAt = now;
-          this.cb.onFinal(alts.filter(Boolean));
+          this.deliver(alts);
         } else interim += r[0].transcript;
+      }
+      unconfirmed = interim.trim();
+      if (unconfirmed && (this.cb.canSettle?.(unconfirmed) ?? true)) {
+        settleTimer = window.setTimeout(() => {
+          if (this.rec !== rec || settled || !unconfirmed || !this.want) return;
+          settled = true;
+          const text = unconfirmed;
+          unconfirmed = "";
+          this.deliver([text]);
+          try {
+            rec.abort(); // drop the late confirmation; onend starts a fresh recogniser
+          } catch {
+            /* already ending */
+          }
+        }, SETTLE_MS);
       }
       if (interim) {
         this.pulse(0.6);
@@ -153,10 +191,14 @@ export class VoiceEngine {
       // "no-speech", "aborted", "network", "audio-capture": onend / watchdog restart it
     };
     rec.onend = () => {
+      clearTimeout(settleTimer);
       if (this.rec !== rec) return; // an older recogniser finishing late
       this.running = false;
       this.speaking = false;
-      if (this.want) this.restartTimer = window.setTimeout(() => this.want && !this.running && this.spawn(), 120);
+      if (unconfirmed && this.want) this.deliver([unconfirmed]);
+      unconfirmed = "";
+      // restart at once: words spoken while it is off are lost
+      if (this.want) this.restartTimer = window.setTimeout(() => this.want && !this.running && this.spawn(), 0);
     };
     if (this.rec && this.rec !== rec) {
       try {
@@ -170,7 +212,10 @@ export class VoiceEngine {
     try {
       rec.start();
     } catch {
-      this.running = false; // the watchdog will try again
+      // the previous one is still closing: try again shortly (the watchdog is the backstop)
+      this.running = false;
+      clearTimeout(this.restartTimer);
+      this.restartTimer = window.setTimeout(() => this.want && !this.running && this.spawn(), 250);
     }
   }
 
