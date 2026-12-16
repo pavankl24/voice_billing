@@ -4,29 +4,35 @@ import { keyWords, soundKey, transliterate } from "./kannada";
 
 const key = (w: string) => keyWords(w).join("");
 
+// Kannada forms first (script and Latin), then English, Hindi/Urdu (Kalaburagi,
+// Bidar), Telugu (Raichur, Ballari, Kolar) and Marathi (Bidar, Belagavi) words
+// shopkeepers mix in. Clipped forms ("ond", "erd", "mur", "hatt", "ಮೂರ್") are
+// added automatically below.
 const UNITS: [string[], number][] = [
-  [["ondu", "ond", "ಒಂದು", "one", "ek"], 1],
-  [["eradu", "yeradu", "ಎರಡು", "two", "do"], 2],
-  [["mooru", "muru", "ಮೂರು", "three", "teen"], 3],
-  [["naalku", "nalku", "ನಾಲ್ಕು", "four"], 4],
-  [["aidu", "aydu", "ಐದು", "five", "paanch"], 5],
+  [["ondu", "ond", "ಒಂದು", "wondu", "one", "ek", "okati"], 1],
+  [["eradu", "yeradu", "ಎರಡು", "erd", "yerd", "erdu", "yerdu", "ಎರ್ಡು", "ಎರ್ಡ್", "yaradu", "yardu", "two", "do", "rendu", "don"], 2],
+  [["mooru", "muru", "ಮೂರು", "three", "teen", "moodu"], 3],
+  [["naalku", "nalku", "ನಾಲ್ಕು", "four", "char", "chaar", "naalugu"], 4],
+  [["aidu", "aydu", "ಐದು", "ಅಯ್ದು", "five", "paanch", "panch"], 5],
+  // (Hindi "chhe" left out: it sounds like "ke" in "ಕೆ.ಜಿ")
   [["aaru", "ಆರು", "six"], 6],
-  [["elu", "yelu", "eelu", "ಏಳು", "seven"], 7],
-  [["entu", "yentu", "ಎಂಟು", "eight"], 8],
-  [["ombattu", "ombhattu", "ಒಂಬತ್ತು", "nine"], 9],
+  [["elu", "yelu", "eelu", "ಏಳು", "seven", "saat"], 7],
+  [["entu", "yentu", "ಎಂಟು", "eight", "aath"], 8],
+  [["ombattu", "ombhattu", "ಒಂಬತ್ತು", "nine", "nau"], 9],
 ];
 
 const TEENS: [string[], number][] = [
-  [["hattu", "ಹತ್ತು", "ten", "das"], 10],
-  [["hannondu", "ಹನ್ನೊಂದು", "eleven"], 11],
-  [["hanneradu", "ಹನ್ನೆರಡು", "twelve"], 12],
-  [["hadimooru", "ಹದಿಮೂರು", "thirteen"], 13],
-  [["hadinaalku", "ಹದಿನಾಲ್ಕು", "fourteen"], 14],
-  [["hadinaidu", "ಹದಿನೈದು", "fifteen"], 15],
-  [["hadinaaru", "ಹದಿನಾರು", "sixteen"], 16],
-  [["hadinelu", "ಹದಿನೇಳು", "seventeen"], 17],
-  [["hadinentu", "ಹದಿನೆಂಟು", "eighteen"], 18],
-  [["hattombattu", "ಹತ್ತೊಂಬತ್ತು", "nineteen"], 19],
+  // (English "ten" left out: it sounds like Hindi "teen" = 3; the phone writes English numbers as digits)
+  [["hattu", "ಹತ್ತು", "das"], 10],
+  [["hannondu", "ಹನ್ನೊಂದು", "eleven", "gyarah", "gyara"], 11],
+  [["hanneradu", "ಹನ್ನೆರಡು", "twelve", "barah", "bara"], 12],
+  [["hadimooru", "ಹದಿಮೂರು", "thirteen", "terah"], 13],
+  [["hadinaalku", "ಹದಿನಾಲ್ಕು", "fourteen", "chaudah"], 14],
+  [["hadinaidu", "ಹದಿನೈದು", "fifteen", "pandrah", "pandra"], 15],
+  [["hadinaaru", "ಹದಿನಾರು", "sixteen", "solah"], 16],
+  [["hadinelu", "ಹದಿನೇಳು", "seventeen", "satrah"], 17],
+  [["hadinentu", "ಹದಿನೆಂಟು", "eighteen", "atharah"], 18],
+  [["hattombattu", "ಹತ್ತೊಂಬತ್ತು", "nineteen", "unnees"], 19],
 ];
 
 const TENS: [string[], number][] = [
@@ -34,57 +40,92 @@ const TENS: [string[], number][] = [
   [["moovattu", "muvattu", "ಮೂವತ್ತು"], 30],
   [["nalavattu", "nalvattu", "ನಲವತ್ತು"], 40],
   [["aivattu", "ಐವತ್ತು"], 50],
-  [["aravattu", "ಅರವತ್ತು"], 60],
+  [["aravattu", "aruvattu", "ಅರವತ್ತು"], 60],
   [["eppattu", "ಎಪ್ಪತ್ತು"], 70],
-  [["embattu", "ಎಂಬತ್ತು"], 80],
+  [["embattu", "enbattu", "ಎಂಬತ್ತು"], 80],
   [["tombattu", "ತೊಂಬತ್ತು"], 90],
 ];
 
 const ENGLISH_TENS: [string[], number][] = [
-  [["twenty", "bees"], 20], [["thirty"], 30], [["forty"], 40],
-  [["fifty", "pachas", "pachaas"], 50], [["sixty"], 60], [["seventy"], 70],
-  [["eighty"], 80], [["ninety"], 90],
+  [["twenty", "bees"], 20], [["thirty", "tees"], 30], [["forty", "chalis", "chaalees", "chalees"], 40],
+  [["fifty", "pachas", "pachaas", "pannas"], 50], [["sixty"], 60], [["seventy", "sattar"], 70],
+  [["eighty", "assi"], 80], [["ninety", "nabbe"], 90],
 ];
 
 const HUNDREDS: [string[], number][] = [
-  [["nooru", "ನೂರು", "hundred", "sau"], 100],
+  [["nooru", "ನೂರು", "noora", "hundred", "sau", "shambhar"], 100],
   [["innooru", "ಇನ್ನೂರು"], 200],
   [["munnooru", "ಮುನ್ನೂರು"], 300],
-  [["naanooru", "ನಾನೂರು"], 400],
-  [["ainooru", "ಐನೂರು"], 500],
-  [["aarunooru", "ಆರುನೂರು"], 600],
-  [["elunooru", "ಏಳುನೂರು"], 700],
-  [["entunooru", "ಎಂಟುನೂರು"], 800],
+  [["naanooru", "naalknooru", "naannooru", "ನಾನೂರು", "ನಾಲ್ಕುನೂರು"], 400],
+  [["ainooru", "aynooru", "aidnooru", "ಐನೂರು"], 500],
+  [["aarunooru", "aarnooru", "ಆರುನೂರು", "ಆರ್ನೂರು"], 600],
+  [["elunooru", "elnooru", "ಏಳುನೂರು", "ಏಳ್ನೂರು"], 700],
+  [["entunooru", "entnooru", "ಎಂಟುನೂರು", "ಎಂಟ್ನೂರು"], 800],
   [["ombainooru", "ಒಂಬೈನೂರು"], 900],
-  [["saavira", "ಸಾವಿರ", "thousand"], 1000],
+  [["saavira", "ಸಾವಿರ", "saavirada", "ಸಾವಿರದ", "thousand", "hazaar", "hajar"], 1000],
 ];
 
 const NUMBER_WORDS = new Map<string, number>();
-function add(words: string[], n: number) {
-  for (const w of words) NUMBER_WORDS.set(key(w), n);
+const setNum = (k: string, n: number) => {
+  if (k && !NUMBER_WORDS.has(k)) NUMBER_WORDS.set(k, n);
+};
+/** a word and its clipped form: "eradu"/"erad", "ಹತ್ತು"/"ಹತ್ತ್" → "hatt" */
+function addWithClipped(w: string, n: number) {
+  const k = key(w);
+  setNum(k, n);
+  if (k.length >= 3 && k.endsWith("u")) setNum(k.slice(0, -1), n);
 }
-for (const [w, n] of [...UNITS, ...TEENS, ...TENS, ...ENGLISH_TENS, ...HUNDREDS]) add(w, n);
+for (const [ws, n] of [...UNITS, ...TEENS, ...TENS, ...ENGLISH_TENS, ...HUNDREDS]) ws.forEach((w) => addWithClipped(w, n));
 
-// Compound tens: "nalavattaidu" (45), "ippattmooru" (23), "ಇಪ್ಪತ್ತೈದು" (25)…
+/** Latin and script forms of a group, as plain transliterated text */
+const forms = (ws: string[]) => [...new Set(ws.map((w) => transliterate(w).toLowerCase()))].filter((w) => /^[a-z]+$/.test(w));
+const kannadaUnits = UNITS.map(([ws, n]) => [forms(ws.slice(0, 4)), n] as [string[], number]);
+
+// Compound tens: "nalavattaidu" (45), "ippattmooru" (23), "ಇಪ್ಪತ್ತೈದು" (25), clipped "ippattaid"…
 for (const [tensWords, t] of TENS) {
-  for (const tw of tensWords) {
-    const base = transliterate(tw).replace(/u$/, "");
-    for (const [unitWords, u] of UNITS.slice(0, 9)) {
-      for (const uw of unitWords.slice(0, 2)) {
-        NUMBER_WORDS.set(soundKey(base + transliterate(uw)), t + u);
-      }
+  for (const tw of forms(tensWords)) {
+    const base = tw.replace(/u$/, "");
+    for (const [unitWords, u] of kannadaUnits) {
+      for (const uw of unitWords) addWithClipped(base + uw, t + u);
     }
+  }
+}
+
+// Hundreds joined to the rest: "nooraivattu" (150), "ainooraidu" (505), "innooru hattu"…
+for (const [hw, h] of HUNDREDS.slice(0, 9)) {
+  for (const hf of forms(hw)) {
+    const base = hf.replace(/u$/, "");
+    for (const [ws, n] of [...kannadaUnits, ...TEENS.map(([w, v]) => [forms(w.slice(0, 2)), v] as [string[], number]), ...TENS.map(([w, v]) => [forms(w), v] as [string[], number])]) {
+      for (const w of ws) addWithClipped(base + w, h + n);
+      for (const w of ws) addWithClipped(base + "a" + w, h + n); // "noora ondu" said as one word
+    }
+  }
+}
+
+// "-and-a-half" said as one word: "ondoovare" / "ಒಂದೂವರೆ" (1.5), "eraduuvare" (2.5)…
+for (const [ws, n] of UNITS.concat(TEENS.slice(0, 1))) {
+  for (const w of forms(ws.slice(0, 4))) {
+    const stem = w.replace(/u$/, "");
+    for (const end of ["uvare", "oovare", "ovare", "uuvare", "vare"]) setNum(soundKey(stem + end), n + 0.5);
   }
 }
 
 const FRACTIONS = new Map<string, number>();
 for (const [words, n] of [
-  [["ardha", "arda", "ಅರ್ಧ", "half"], 0.5],
-  [["kaalu", "kaal", "ಕಾಲು", "quarter", "pav"], 0.25],
-  [["mukkaalu", "mukkal", "ಮುಕ್ಕಾಲು"], 0.75],
+  [["ardha", "arda", "ardh", "ಅರ್ಧ", "ಅರ್ಧಾ", "half", "aadha", "adha", "aadhaa", "ಆಧಾ", "ಅಧಾ"], 0.5],
+  [["kaalu", "kaal", "ಕಾಲು", "ಕಾಲ್", "quarter", "pav", "paav", "paavu", "pao", "pau", "ಪಾವು", "ಪಾವ್"], 0.25],
+  [["mukkaalu", "mukkal", "mukkaal", "ಮುಕ್ಕಾಲು", "ಮುಕ್ಕಾಲ್"], 0.75],
+  // Hindi, used across North Karnataka: dedh = 1½, dhai = 2½
+  [["dedh", "ded", "dedha", "ಡೇಢ್", "ಡೇಡ್", "ಡೆಡ್"], 1.5],
+  [["dhai", "dhaai", "dhaayi", "dhaee", "ಢಾಯಿ", "ಡಾಯಿ"], 2.5],
 ] as [string[], number][]) {
   for (const w of words) FRACTIONS.set(key(w), n);
 }
+
+/** "sava kilo" = 1¼, "sava do" = 2¼ (Hindi) */
+const SAVA = new Set(["sava", "sawa", "savva", "savaa", "ಸವಾ", "ಸವ್ವಾ"].map(key));
+/** "paune kilo" = ¾, "paune do" = 1¾ (Hindi) */
+const PAUNE = new Set(["paune", "poune", "pone", "ಪೌನೆ", "ಪೌಣೆ", "ಪೌನ"].map(key));
 
 const VARE = new Set(["vare", "ವರೆ", "vari"].map(key)); // "ondu vare" = 1½
 
@@ -92,14 +133,16 @@ export type UnitWord = "kg" | "g" | "l" | "ml" | "packet" | "piece" | "dozen" | 
 
 const UNIT_WORDS = new Map<string, UnitWord>();
 for (const [words, u] of [
-  [["kg", "kgs", "kilo", "kilu", "kilogram", "keji", "ಕೆಜಿ", "ಕಿಲೋ", "ಕೆ.ಜಿ"], "kg"],
-  [["gram", "grams", "g", "gm", "gms", "graam", "ಗ್ರಾಂ", "ಗ್ರಾಮ್"], "g"],
-  [["litre", "liter", "litres", "ltr", "l", "lit", "litar", "leetar", "ಲೀಟರ್"], "l"],
+  [["kg", "kgs", "kilo", "kilos", "kilu", "kilogram", "keji", "kejee", "ಕೆಜಿ", "ಕೇಜಿ", "ಕಿಲೋ", "ಕಿಲೊ", "ಕೆ.ಜಿ"], "kg"],
+  [["gram", "grams", "g", "gm", "gms", "graam", "graamu", "ಗ್ರಾಂ", "ಗ್ರಾಮ್", "ಗ್ರಾಮು"], "g"],
+  [["litre", "liter", "litres", "ltr", "l", "lit", "litar", "leetar", "ಲೀಟರ್", "ಲೀಟರು"], "l"],
   [["ml", "mili", "millilitre", "emel", "ಎಂಎಲ್"], "ml"],
-  [["packet", "packets", "pkt", "paket", "pyaket", "pack", "ಪ್ಯಾಕೆಟ್", "ಪ್ಯಾಕ್", "cover", "kavar", "ಕವರ್"], "packet"],
-  [["piece", "pieces", "pcs", "pc", "pis", "ಪೀಸ್"], "piece"],
-  [["dozen", "dajan", "ಡಜನ್"], "dozen"],
-  [["rs", "rupees", "rupee", "rupayi", "rupai", "rupaayi", "rupaay", "ರೂಪಾಯಿ", "ರುಪಾಯಿ", "ರೂ"], "rs"],
+  [["packet", "packets", "pkt", "paket", "pyaket", "paakit", "pack", "ಪ್ಯಾಕೆಟ್", "ಪ್ಯಾಕ್", "cover", "kavar", "kavaru", "ಕವರ್",
+    "pottana", "ಪೊಟ್ಟಣ", "bottle", "baatli", "batli", "ಬಾಟಲ್", "ಬಾಟ್ಲಿ"], "packet"],
+  [["piece", "pieces", "pcs", "pc", "pis", "pees", "peesu", "ಪೀಸ್"], "piece"],
+  [["dozen", "dajan", "darjan", "dazan", "ಡಜನ್", "ಡಜನು"], "dozen"],
+  [["rs", "rupees", "rupee", "rupayi", "rupai", "rupaayi", "rupaay", "rupaye", "rupaya", "rupyaan", "rupayige", "rupayidu",
+    "ರೂಪಾಯಿ", "ರುಪಾಯಿ", "ರೂಪಾಯ್", "ರೂಪಾಯಿಗೆ", "ರೂಪಾಯಿದು", "ರೂ"], "rs"],
 ] as [string[], UnitWord][]) {
   for (const w of words) UNIT_WORDS.set(key(w), u);
 }
@@ -109,7 +152,7 @@ export function unitOf(word: string): UnitWord | undefined {
 }
 
 export function isNumberWord(word: string): boolean {
-  return /^\d+(\.\d+)?$/.test(word) || NUMBER_WORDS.has(word) || FRACTIONS.has(word);
+  return /^\d+(\.\d+)?$/.test(word) || NUMBER_WORDS.has(word) || FRACTIONS.has(word) || SAVA.has(word) || PAUNE.has(word);
 }
 
 /**
@@ -119,6 +162,13 @@ export function isNumberWord(word: string): boolean {
 export function readNumber(words: string[], i: number): { value: number; len: number } | null {
   const w = words[i];
   if (w === undefined) return null;
+  // "sava kilo" = 1¼, "sava do kilo" = 2¼; "paune kilo" = ¾, "paune do" = 1¾
+  if (SAVA.has(w) || PAUNE.has(w)) {
+    const next = readNumber(words, i + 1);
+    const delta = SAVA.has(w) ? 0.25 : -0.25;
+    if (next && next.value >= 1) return { value: next.value + delta, len: next.len + 1 };
+    return { value: 1 + delta, len: 1 };
+  }
   let value: number | undefined;
   let len = 1;
   if (/^\d+(\.\d+)?$/.test(w)) value = parseFloat(w);
@@ -149,7 +199,7 @@ export function readNumber(words: string[], i: number): { value: number; len: nu
     len++;
   }
   // "ondu kaalu" → 1¼, "eradu mukkaalu" → 2¾
-  if (words[i + len] && FRACTIONS.has(words[i + len]) && Number.isInteger(value) && value < 100) {
+  if (words[i + len] && (FRACTIONS.get(words[i + len]) ?? 1) < 1 && Number.isInteger(value) && value < 100) {
     value += FRACTIONS.get(words[i + len])!;
     len++;
   }

@@ -41,6 +41,9 @@ export const noSpeechMessage = isIOS
     ? "Firefox can't turn speech into text. Open Lekka in Chrome (or Edge) for voice. You can type here."
     : "This browser can't turn speech into text. Open Lekka in Chrome for voice. You can type here.";
 
+/** The phone refused Lekka the microphone (the banner then shows how to allow it). */
+export const MIC_BLOCKED_MESSAGE = "Microphone not allowed · tap “Turn on mic”, or see the steps above to allow it.";
+
 /** The recogniser exists but doesn't do Kannada (some iPhones). */
 const noKannadaMessage = isIOS
   ? "This iPhone can't recognise Kannada speech. In ⚙ Settings choose “English (India)” and speak the same words (akki ardha kg) — Lekka understands them."
@@ -246,7 +249,8 @@ export class VoiceEngine {
       if (e.error === "not-allowed" || e.error === "service-not-allowed") {
         this.want = false;
         clearInterval(this.watchdog);
-        this.cb.onStatus("error", "Tap the orb to turn on the mic. If Chrome asks, tap Allow.");
+        this.note("error: microphone not allowed");
+        this.cb.onStatus("error", MIC_BLOCKED_MESSAGE);
       } else if (e.error === "language-not-supported") {
         this.want = false;
         clearInterval(this.watchdog);

@@ -230,6 +230,12 @@ label.lbl { display: block; font-size: 13px; color: var(--muted); margin: 10px 2
 .scan-msg.new { color: #bbf7d0; border-color: #14532d; background: #0b2a1c; animation: pop .3s; }
 
 /* compact voice bar (Items page) */
+.mic-banner { margin: 8px 16px 4px; padding: 12px 14px; border-radius: 16px; background: #0b2a3f; border: 1px solid var(--accent); display: flex; align-items: center; justify-content: space-between; gap: 12px; animation: pop .25s ease-out; }
+.mic-banner .btn { flex: none; }
+.mic-banner.warn { display: block; background: #2a2008; border-color: #a16207; color: #fde68a; }
+.mic-banner.warn ol { margin: 8px 0 10px; padding-left: 20px; font-size: 14px; line-height: 1.5; color: var(--text); }
+.mic-banner.warn .row { gap: 8px; }
+.mic-banner.compact { margin: 0 0 12px; }
 .mic-check { display: flex; flex-direction: column; gap: 8px; }
 .mic-log { font-size: 12px; font-family: ui-monospace, monospace; background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 3px; max-height: 180px; overflow-y: auto; }
 

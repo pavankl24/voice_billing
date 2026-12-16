@@ -66,7 +66,14 @@ function load(): State {
     const raw = localStorage.getItem(KEY);
     if (!raw) return initial();
     const s = JSON.parse(raw) as State;
-    return { ...initial(), ...s, settings: { ...DEFAULT_SETTINGS, ...s.settings } };
+    // Starter items gain new spoken names over time (regional words, Hindi…):
+    // give them to phones that already have their own item list too.
+    const starter = new Map(STARTER_CATALOG.map((p) => [p.id, p]));
+    const products = (s.products ?? []).map((p) => {
+      const extra = starter.get(p.id)?.aliases.filter((a) => !p.aliases.includes(a)) ?? [];
+      return extra.length ? { ...p, aliases: [...p.aliases, ...extra] } : p;
+    });
+    return { ...initial(), ...s, products, settings: { ...DEFAULT_SETTINGS, ...s.settings } };
   } catch {
     return initial();
   }

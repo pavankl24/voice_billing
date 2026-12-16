@@ -5,3 +5,6 @@ dist
 .env.local
 .DS_Store
 phone-qr.png
+# your own voice recordings stay on this laptop
+voice-tests/*
+!voice-tests/SCRIPT.md

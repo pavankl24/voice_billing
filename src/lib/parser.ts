@@ -71,7 +71,26 @@ const END = set("mugisi", "ಮುಗಿಸಿ", "mugitu", "ಮುಗಿತು", 
 const TOTAL = set("total", "ಟೋಟಲ್", "totalu");
 const HOLD = set("hold", "ಹೋಲ್ಡ್");
 const CANCEL = set("cancel", "ಕ್ಯಾನ್ಸಲ್", "kyansal", "undo");
-const REMOVE = set("tegi", "ತೆಗಿ", "tegiri", "tegeyiri", "ತೆಗೆಯಿರಿ", "tegdu", "tegedu", "ತೆಗೆದು", "beda", "ಬೇಡ", "remove", "delete");
+// "don't want / remove" — standard, North Karnataka (byaada, olle), Hindi/Dakhni (nako, hatao)
+const REMOVE = set(
+  "tegi", "ತೆಗಿ", "tegiri", "tegeyiri", "ತೆಗೆಯಿರಿ", "tegdu", "tegedu", "ತೆಗೆದು", "beda", "ಬೇಡ", "bedi", "ಬೇಡಿ", "remove", "delete",
+  "byaada", "byada", "ಬ್ಯಾಡ", "ಬ್ಯಾಡಾ", "bekagilla", "ಬೇಕಾಗಿಲ್ಲ", "olle", "ಒಲ್ಲೆ", "nako", "nakko", "ನಕೋ", "hatao", "ಹಟಾವೋ",
+);
+/** "not that": "mooru kg alla, eradu kg" — the amount after "alla" counts */
+const ALLA = set("alla", "ಅಲ್ಲ", "illa", "ಇಲ್ಲ", "nahi", "ನಹೀ");
+/**
+ * Words that carry no meaning for the bill ("give", "please", "brother"…). A
+ * sentence that names an item but has no amount is billing only if every other
+ * word is one of these ("uppu kodi"); otherwise it is talk ("haalu innu bandilla").
+ */
+export const FILLER = set(
+  "kodi", "kodu", "kodri", "kodla", "kodappa", "kodamma", "korle", "ಕೊಡಿ", "ಕೊಡು", "ಕೊಡ್ರಿ", "ಕೊಡ್ಲಾ", "ಕೊಡ್ಲಿ",
+  "haaki", "haku", "haakri", "haakappa", "ಹಾಕಿ", "ಹಾಕ್ರಿ", "beku", "bekri", "ಬೇಕು", "ಬೇಕ್ರಿ",
+  "swalpa", "solpa", "ಸ್ವಲ್ಪ", "please", "pls", "anna", "ಅಣ್ಣ", "amma", "ಅಮ್ಮ", "appa", "ಅಪ್ಪ", "akka", "ಅಕ್ಕ",
+  "sir", "ಸರ್", "madam", "ಮೇಡಂ", "guru", "ಗುರು", "bhai", "boss", "dena", "dedo", "chahiye",
+  "matte", "ಮತ್ತೆ", "mattu", "ಮತ್ತು", "and", "aur", "also", "kooda", "ಕೂಡ", "inn", "innond", "ಇನ್ನೊಂದು",
+  "ashte", "ಅಷ್ಟೇ", "saaku", "ಸಾಕು", "sari", "ಸರಿ", "ok", "okay", "hey", "ಹೇ", "nanna", "ನನ್ನ", "nange", "ನಂಗೆ", "nanage", "ನನಗೆ",
+);
 export const MAADI = set("maadi", "ಮಾಡಿ", "madi", "maadu", "ಮಾಡು", "make");
 export const PRICE = set("bele", "ಬೆಲೆ", "rate", "ರೇಟ್", "price", "dara", "ದರ");
 
@@ -99,6 +118,14 @@ export function forgetAliases(p: Product) {
   aliasCache.delete(p);
 }
 
+/** "akinu" is "aki" + -nu; "halanu" is "halu" + -annu (sound keys) */
+function withEnding(word: string, name: string): boolean {
+  const stem = word.replace(/(anu|ana|nu|na|du)$/, "");
+  if (stem === word || stem.length < 2) return false;
+  const bare = (s: string) => s.replace(/[aeiou]$/, "");
+  return stem === name || bare(stem) === bare(name);
+}
+
 export function findProducts(words: string[], catalog: Product[]): Match[] {
   const candidates: Match[] = [];
   for (const product of catalog) {
@@ -109,12 +136,14 @@ export function findProducts(words: string[], catalog: Product[]): Match[] {
       for (const len of new Set([alias.length, alias.length + 1, Math.max(1, alias.length - 1)])) {
         for (let i = 0; i + len <= words.length; i++) {
           const win = words.slice(i, i + len);
-          if (win.some((w) => (isNumberWord(w) || COMMAND_WORDS.has(w) || unitOf(w)) && !aliasSet.has(w))) continue;
+          if (win.some((w) => (isNumberWord(w) || COMMAND_WORDS.has(w) || unitOf(w) || FILLER.has(w)) && !aliasSet.has(w))) continue;
           const joined = win.join("");
           let score: number;
           // short names must match exactly ("maga" in chat must not become "maggi")
           if (aliasJoined.length <= 4 || joined.length <= 4) score = joined === aliasJoined ? 1 : 0;
           else score = similarity(joined, aliasJoined);
+          // the name with a case ending: "akkinu", "ಅಕ್ಕಿನ", "ಹಾಲನ್ನು", "sakkarenu"
+          if (score < 0.9 && withEnding(joined, aliasJoined)) score = 0.92;
           if (len !== alias.length) score -= 0.04; // prefer exact word counts
           if (score >= 0.75) candidates.push({ product, start: i, len, score });
         }
@@ -137,6 +166,8 @@ export function findProducts(words: string[], catalog: Product[]): Match[] {
 export interface Atom {
   value: number;
   unit?: UnitWord;
+  /** a unit heard without its number ("… gram ragi"): the amount is unknown */
+  guess?: boolean;
 }
 
 export function readAtoms(words: string[]): Atom[] {
@@ -150,7 +181,9 @@ export function readAtoms(words: string[]): Atom[] {
       continue;
     }
     const u = unitOf(words[i]);
-    if (u) atoms.push({ value: 1, unit: u }); // "kg sakkare" = 1 kg
+    // "kg sakkare" = 1 kg, "packet haalu" = 1 packet. But "gram" or "rupayi" alone
+    // means the number was missed: never guess 1 gram / ₹1 silently.
+    if (u) atoms.push(u === "g" || u === "ml" || u === "rs" ? { value: 1, unit: u, guess: true } : { value: 1, unit: u });
     i++;
   }
   return atoms;
@@ -158,8 +191,10 @@ export function readAtoms(words: string[]): Atom[] {
 
 const round = (n: number, d = 3) => Math.round(n * 10 ** d) / 10 ** d;
 
-export function buildItem(product: Product, atoms: Atom[], heard: string, score: number): ParsedItem {
-  const sure = score >= 0.88;
+export function buildItem(product: Product, heardAtoms: Atom[], heard: string, score: number): ParsedItem {
+  // an amount that was not heard makes the line yellow ("check this") instead of wrong
+  const atoms = heardAtoms.filter((a) => !a.guess);
+  const sure = score >= 0.88 && atoms.length === heardAtoms.length;
   if (product.type === "loose") {
     const price = product.price ?? 0;
     const money = atoms.find((a) => a.unit === "rs");
@@ -262,9 +297,17 @@ export function parseUtterance(text: string, catalog: Product[]): ParseResult {
     if (actions.length) return { actions, ignored: false, words };
   }
 
-  // Add items. Kannada usually puts quantity first ("eradu kg sakkare");
-  // if the sentence starts with a product name, quantity comes after it.
-  const itemFirst = matches[0].start === 0;
+  // Talk, not billing: an item is named but there is no amount, and other
+  // words that aren't "give / please / brother" ("ಈರುಳ್ಳಿ ಇದೆಯಾ?",
+  // "haalu innu bandilla", "sakkare bele jaasti aagide"). "uppu kodi" still adds.
+  const talk = words.some(
+    (w, i) => !used[i] && !spots.includes(i) && !FILLER.has(w) && !COMMAND_WORDS.has(w) && !isNumberWord(w) && !unitOf(w),
+  );
+  if (!hasQty && talk) return { actions, ignored: actions.length === 0, words };
+
+  // Add items. Kannada usually puts quantity first ("eradu kg sakkare"); when no
+  // amount comes before the first item ("anna, akki eradu kg"), it comes after.
+  const itemFirst = !words.slice(0, matches[0].start).some((w) => isNumberWord(w) || unitOf(w));
   matches.forEach((m, idx) => {
     let from: number, to: number;
     if (itemFirst) {
@@ -274,7 +317,11 @@ export function parseUtterance(text: string, catalog: Product[]): ParseResult {
       from = idx === 0 ? 0 : matches[idx - 1].start + matches[idx - 1].len;
       to = m.start;
     }
-    let atoms = readAtoms(words.slice(from, to));
+    // "mooru kg alla, eradu kg" — only the amount after "alla" counts
+    const seg = words.slice(from, to);
+    let cut = -1;
+    seg.forEach((w, i) => ALLA.has(w) && (cut = i));
+    let atoms = readAtoms(seg.slice(cut + 1));
     if (!itemFirst && idx === matches.length - 1 && atoms.length === 0) {
       atoms = readAtoms(words.slice(m.start + m.len)); // "sakkare eradu kg" at the end
     }

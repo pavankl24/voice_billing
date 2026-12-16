@@ -19,6 +19,7 @@ import {
   engine, listenNow, onAddSpeech, runItemsCommand, setVoiceContext, stopListening, toast, toggleListening, useVoice,
 } from "../lib/voiceController";
 import BarcodeLink from "./BarcodeLink";
+import MicBanner, { useMicState } from "./MicBanner";
 import Scanner from "./Scanner";
 import VoiceOrb, { type OrbMode } from "./VoiceOrb";
 import { Icon, Sheet } from "./ui";
@@ -105,15 +106,19 @@ export default function AddProductSheet({ onClose, onSaved, onEdit }: Props) {
   const catHits = useMemo(() => (query ? searchCatalog(query, 5, (c) => inShop(c, products)) : []), [query, products]);
   const newName = spokenName(query) || query.trim();
 
-  // The mic listens as soon as the sheet opens; everything heard comes here.
+  // The mic listens as soon as the sheet opens (once the phone allows it);
+  // everything heard comes here.
+  const [mic, setMic] = useMicState();
   useEffect(() => {
     setVoiceContext("add");
-    listenNow();
     return () => {
       stopListening();
       setVoiceContext("items");
     };
   }, []);
+  useEffect(() => {
+    if (mic === "granted") listenNow();
+  }, [mic]);
 
   const save = (d: Draft) => {
     if (!nameOk(d) || !priceOk(d)) {
@@ -264,6 +269,7 @@ export default function AddProductSheet({ onClose, onSaved, onEdit }: Props) {
 
   return (
     <Sheet title={draft ? "Price · ಬೆಲೆ" : "Add item · ಹೊಸ ಸಾಮಾನು"} onClose={onClose}>
+      <MicBanner state={mic} setState={setMic} onGranted={listenNow} compact />
       <div className="add-voice">
         <VoiceOrb size={draft ? 64 : 92} mode={orbMode} level={() => engine.level()} onTap={toggleListening} />
         <div className="say-hint">

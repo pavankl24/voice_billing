@@ -71,7 +71,12 @@ export function transliterate(input: string): string {
 export function clean(input: string): string {
   return transliterate(input)
     .toLowerCase()
+    .replace(/(\d),(\d{3})\b/g, "$1$2") // "1,000" → "1000"
+    .replace(/(\d+)\s*\/\s*(\d+)/g, (_, a, b) => (Number(b) ? String(Math.round((Number(a) / Number(b)) * 1000) / 1000) : `${a} ${b}`)) // "3/4" → 0.75
+    .replace(/(?:₹|\brs\.?)\s*(\d+(?:\.\d+)?)/g, " $1 rs ") // "₹20" / "Rs. 20" → "20 rs": the amount comes first
     .replace(/₹/g, " rs ")
+    .replace(/\bke\s*\.\s*ji\b/g, "keji") // "ಕೆ.ಜಿ"
+    .replace(/\bk\s*\.\s*g\b/g, "kg")
     .replace(/(\d)\s*([a-z])/g, "$1 $2") // "2kg" → "2 kg"
     .replace(/([a-z])(\d)/g, "$1 $2")
     .replace(/[^a-z0-9.\s]/g, " ")

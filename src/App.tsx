@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactElement } from "react";
+import MicBanner, { useMicState } from "./components/MicBanner";
 import { Icon, Sheet } from "./components/ui";
+import { askForMic } from "./lib/micPermission";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { updateSettings, useStore } from "./lib/store";
 import type { Bill } from "./lib/types";
@@ -53,14 +55,16 @@ function Main() {
   }, [voice.toast]);
 
   // The microphone follows the open tab: Bill listens all the time for "Hey Lekka",
-  // Items listens when its mic is tapped, other tabs switch it off.
+  // Items listens when its mic is tapped, other tabs switch it off. It starts by
+  // itself only once the phone allows the mic; until then a banner asks for it.
+  const [mic, setMic] = useMicState();
   useEffect(() => {
     if (tab === "bill") {
       setVoiceContext("bill");
-      if (settings.setupDone) autoListen();
+      if (settings.setupDone && mic === "granted") autoListen();
     } else setVoiceContext(tab === "items" ? "items" : "off");
     if (tab === "items") stopListening();
-  }, [tab, settings.setupDone]);
+  }, [tab, settings.setupDone, mic]);
 
   const inReview = status === "review" && tab === "bill";
 
@@ -81,6 +85,8 @@ function Main() {
       </header>
 
       {toast && <div key={toast.id} className={`toast ${toast.kind}`}>{toast.text}</div>}
+
+      {tab === "bill" && settings.setupDone && <MicBanner state={mic} setState={setMic} onGranted={autoListen} />}
 
       <main className={tab === "bill" && !inReview ? "grow" : "screen"} style={{ minHeight: 0 }}>
         {tab === "bill" && (inReview ? <ReviewScreen onSaved={setSaved} /> : <BillScreen />)}
@@ -154,7 +160,16 @@ function Onboarding({ onDone }: { onDone: () => void }) {
           <div className="small muted">Say “Lekka stop” (or tap the orb). Tap the orb again to listen.</div>
         </div>
         <div className="note">🎧 Use <b>earbuds or a Bluetooth headset mic</b> so the app hears you, not the customers.</div>
-        <button className="btn primary block" onClick={onDone}>Start billing</button>
+        <div className="small muted">Next, your phone asks to use the microphone — tap <b>Allow</b>.</div>
+        <button
+          className="btn primary block"
+          onClick={async () => {
+            await askForMic(); // the phone's "Allow microphone?" pop-up (needs this tap)
+            onDone();
+          }}
+        >
+          🎤 Turn on mic &amp; start billing
+        </button>
       </div>
     </Sheet>
   );
