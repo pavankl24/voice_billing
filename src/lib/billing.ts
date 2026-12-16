@@ -1,5 +1,6 @@
 // Billing session: applies parsed voice actions to the current bill.
-import { forgetAliases, readAtoms, type Action, type ParsedItem } from "./parser";
+import { buildItem, forgetAliases, readAtoms, type Action, type ParsedItem } from "./parser";
+import { billSaved, trimOld } from "../ml/learning";
 import { keyWords } from "./kannada";
 import { getState, setState, uid, type State } from "./store";
 import type { Bill, BillLine, Payments, Product, Variant } from "./types";
@@ -161,6 +162,15 @@ export function applyActions(actions: Action[]): ApplyResult {
         }
         break;
       }
+      case "setLastQty": {
+        const line = s.session.lines[s.session.lines.length - 1];
+        const p = line && findProduct(s, line.productId);
+        if (!line || !p) break;
+        const item = buildItem(p, a.atoms, line.heard, 1);
+        updateLine(line.id, { qty: item.qty, variantId: item.variant?.id ?? line.variantId, byAmount: item.byAmount, check: false });
+        res.feedback.push({ kind: "ok", text: `${p.kn || p.name} → ${qtyText({ ...line, qty: item.qty, byAmount: item.byAmount }, p)}` });
+        break;
+      }
       case "setPrice":
         res.priceChange = { product: a.product, variant: a.variant, price: a.price };
         break;
@@ -282,6 +292,8 @@ export function addHeard(text: string, result: "added" | "command" | "ignored" |
 export function saveBill(payments: Payments, customerId?: string): Bill {
   const s = getState();
   const lines = s.session.lines;
+  billSaved(lines); // learning loop: these lines were right
+  void trimOld();
   const bill: Bill = {
     id: uid(),
     createdAt: Date.now(),

@@ -46,6 +46,7 @@ export const DEFAULT_SETTINGS: Settings = {
   speakTotal: true,
   beep: true,
   practice: false,
+  saveAudio: false,
   lang: "kn-IN",
   setupDone: false,
 };

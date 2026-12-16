@@ -94,6 +94,8 @@ export interface Settings {
   speakTotal: boolean;
   beep: boolean;
   practice: boolean;
+  /** Opt-in: keep short voice clips of billing sentences to retrain speech recognition */
+  saveAudio: boolean;
   lang: string;
   setupDone: boolean;
 }

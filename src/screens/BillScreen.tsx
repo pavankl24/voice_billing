@@ -9,7 +9,8 @@ import {
 } from "../lib/billing";
 import { keyWords } from "../lib/kannada";
 import { beep } from "../lib/sound";
-import { useStore } from "../lib/store";
+import { getState, useStore } from "../lib/store";
+import { lineCorrected, lineRemoved } from "../ml/learning";
 import type { BillLine, Product } from "../lib/types";
 import { speechSupported } from "../lib/voice";
 import { clearPendingPrice, engine, handleSpeech, toggleListening, useVoice } from "../lib/voiceController";
@@ -262,6 +263,19 @@ function LineEditor({ line, products, onClose }: { line: BillLine; products: Pro
   const product = products.find((p) => p.id === line.productId);
   const [changing, setChanging] = useState(false);
   const [q, setQ] = useState("");
+  // Learning loop: when the editor closes, a changed item or quantity is a correction
+  // of what Lekka understood; a deleted line is a removal. (Choosing a pack size that
+  // was never said is not a correction.)
+  const first = useRef(line);
+  useEffect(
+    () => () => {
+      const was = first.current;
+      const now = getState().session.lines.find((l) => l.id === was.id);
+      if (!now) lineRemoved(was.id);
+      else if (now.productId !== was.productId || now.qty !== was.qty || (was.variantId && now.variantId !== was.variantId)) lineCorrected(now);
+    },
+    [],
+  );
   if (!product) return null;
   const step = product.type === "loose" ? 0.25 : 1;
   const results = q.trim()

@@ -5,6 +5,73 @@ import { resetAll, updateSettings, useStore } from "../lib/store";
 import { isValidUpiId } from "../lib/upi";
 import { noSpeechMessage, speechSupported } from "../lib/voice";
 import { engine, stopListening, toggleListening, useVoice } from "../lib/voiceController";
+import { clearLearning, exportAudioClips, exportTrainingData, learningStats, type LearningStats } from "../ml/learning";
+import { getModel } from "../ml/nlu";
+
+function download(name: string, text: string, type = "application/x-ndjson") {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+/** Learning loop: how much Lekka has learned from this shop, and exporting it for retraining. */
+function Learning() {
+  const products = useStore((st) => st.products);
+  const saveAudio = useStore((st) => st.settings.saveAudio);
+  const [stats, setStats] = useState<LearningStats | null>(null);
+  const model = getModel()?.manifest;
+  useEffect(() => {
+    void learningStats(products).then(setStats);
+  }, [products]);
+  const day = new Date().toISOString().slice(0, 10);
+  return (
+    <>
+      <div className="section-title">Learning · ಕಲಿಕೆ</div>
+      <div className="card stack">
+        <div className="small">
+          Understanding model: <b>{model ? `v${model.version}` : "not loaded (rules only)"}</b>
+          {model && <span className="muted"> · trained {model.created}</span>}
+        </div>
+        <div className="small">
+          Sentences kept: <b>{stats?.sentences ?? "…"}</b> · confirmed by saved bills: <b>{stats?.confirmed ?? "…"}</b> · corrected by you:{" "}
+          <b>{stats?.corrected ?? "…"}</b> · ready for training: <b>{stats?.usable ?? "…"}</b>
+        </div>
+        <div className="small muted">
+          Every bill you save or line you fix teaches Lekka. Export the file and put it in <code>ml/data/real/</code> to retrain the model.
+        </div>
+        <div className="row">
+          <button className="btn sm" disabled={!stats?.usable} onClick={async () => download(`lekka-training-${day}.jsonl`, await exportTrainingData(products))}>
+            Export training data
+          </button>
+          <button
+            className="btn sm"
+            onClick={async () => {
+              if (!confirm("Delete everything Lekka learned on this phone (sentences and voice clips)? Your bills stay.")) return;
+              await clearLearning();
+              setStats(await learningStats(products));
+            }}
+          >
+            Clear
+          </button>
+        </div>
+      </div>
+      <Toggle
+        on={saveAudio}
+        onChange={(v) => updateSettings({ saveAudio: v })}
+        title="Save voice clips (improves speech recognition)"
+        sub="Off by default. Keeps short clips of billing sentences on this phone only, to retrain speech recognition for your shop. No customer names or phone numbers."
+      />
+      {saveAudio && (
+        <button className="btn sm" onClick={async () => download(`lekka-voice-${day}.jsonl`, await exportAudioClips())}>
+          Export voice clips
+        </button>
+      )}
+    </>
+  );
+}
 
 /** Shows what the microphone is doing right now: on/off, words heard, errors. */
 function MicCheck() {
@@ -107,8 +174,10 @@ export default function SettingsSheet({ onClose }: { onClose: () => void }) {
         </select>
         <MicCheck />
 
+        <Learning />
+
         <div className="note small">
-          🔒 Privacy: the app keeps no recordings. Bills stay on this phone. Chrome's speech recognition sends the audio to Google to
+          🔒 Privacy: no recordings unless “Save voice clips” is on. Bills stay on this phone. Chrome's speech recognition sends the audio to Google to
           turn it into text.
         </div>
 

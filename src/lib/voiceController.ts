@@ -7,6 +7,9 @@ import {
 import { parseItemsCommand, type ItemsCommand } from "./itemsVoice";
 import { keyWords } from "./kannada";
 import { isNumberWord, unitOf } from "./numbers";
+import { Dialogue } from "../ml/dialogue";
+import { logSentence, snapshot } from "../ml/learning";
+import { understand, type Understood } from "../ml/understand";
 import { findProducts, hasWake, isStopCommand, parsePayment, parseUtterance, type ParseResult, type PaymentSpeech } from "./parser";
 import { beep, speak } from "./sound";
 import { getState } from "./store";
@@ -65,6 +68,8 @@ export const onItemsCommand = itemsBus.on;
 export const runItemsCommand = itemsBus.emit;
 /** The + sheet: every phrase heard, with the recogniser's alternatives. */
 export const onAddSpeech = addBus.on;
+
+const dialogue = new Dialogue();
 
 let toastId = 0;
 export function toast(f: Feedback) {
@@ -200,19 +205,36 @@ export function handleSpeech(alternatives: string[]) {
     }
   }
 
-  // pick the alternative that makes the most sense as billing
-  let best = parseUtterance(text, s.products);
+  // pick the alternative that makes the most sense as billing (trained model, rules as backup)
+  let best: Understood = understand(text, s.products);
   let bestText = text;
   for (const alt of alternatives.slice(1)) {
-    const r = parseUtterance(alt, s.products);
+    const r = understand(alt, s.products);
     if (score(r) > score(best)) {
       best = r;
       bestText = alt;
     }
   }
+  // conversation memory: "ಈರುಳ್ಳಿ ಇದೆಯಾ?" … "ಬೇಡ, ಅರ್ಧ kg ಸಾಕು" → the onion
+  if (best.actions.some((a) => a.type === "start")) dialogue.reset();
+  best = { ...best, actions: dialogue.resolve(best.actions, s.session.lines.map((l) => l.productId)) };
+  dialogue.note(bestText, s.products, best.ignored ? [] : best.actions);
+  const before = snapshot(s.session.lines);
+  const learn = (ignored: boolean) =>
+    logSentence({
+      text: bestText,
+      alts: alternatives,
+      before,
+      after: getState().session.lines,
+      ignored,
+      source: best.source,
+      modelVersion: best.model?.version,
+      predicted: best.model && { tags: best.model.tagged.tags, talk: best.model.tagged.talk },
+    });
 
   if (best.ignored) {
     addHeard(bestText, "ignored");
+    learn(true);
     return;
   }
 
@@ -232,6 +254,7 @@ export function handleSpeech(alternatives: string[]) {
   const anyCheck = best.actions.some((a) => a.type === "add" && !a.item.sure);
   addHeard(bestText, res.added ? (anyCheck ? "check" : "added") : "command");
   res.feedback.forEach(toast);
+  learn(false);
 
   const st = getState().settings;
   if (res.priceChange) emit({ pendingPrice: res.priceChange });

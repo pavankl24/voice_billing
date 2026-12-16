@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactElement } from "react";
 import MicBanner, { useMicState } from "./components/MicBanner";
 import { Icon, Sheet } from "./components/ui";
 import { askForMic } from "./lib/micPermission";
+import { loadModel } from "./ml/nlu";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { updateSettings, useStore } from "./lib/store";
 import type { Bill } from "./lib/types";
@@ -58,6 +59,10 @@ function Main() {
   // Items listens when its mic is tapped, other tabs switch it off. It starts by
   // itself only once the phone allows the mic; until then a banner asks for it.
   const [mic, setMic] = useMicState();
+  // the trained understanding model (cached by the browser; rules work until it loads)
+  useEffect(() => {
+    void loadModel();
+  }, []);
   useEffect(() => {
     if (tab === "bill") {
       setVoiceContext("bill");

@@ -32,6 +32,8 @@ export type Action =
   | { type: "add"; item: ParsedItem }
   | { type: "remove"; product: Product }
   | { type: "setQty"; item: ParsedItem }
+  /** "ಬೇಡ, ಅರ್ಧ kg ಸಾಕು" — a new amount for the last line, no item named */
+  | { type: "setLastQty"; atoms: Atom[] }
   | { type: "setPrice"; product: Product; variant?: Variant; price: number };
 
 export interface ParseResult {

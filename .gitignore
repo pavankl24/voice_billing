@@ -5,6 +5,10 @@ dist
 .env.local
 .DS_Store
 phone-qr.png
+# ML: the Python environment, generated training data and exported shop data stay local
+ml/.venv
+ml/data/
+ml/runs/
 # your own voice recordings stay on this laptop
 voice-tests/*
 !voice-tests/SCRIPT.md
