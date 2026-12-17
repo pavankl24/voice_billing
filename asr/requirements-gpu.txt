@@ -1,0 +1,4 @@
+# NVIDIA CUDA 12 libraries for running on the GPU (CTranslate2 4.x needs cuBLAS 12 + cuDNN 9).
+# Install: asr\.venv\Scripts\python -m pip install -r asr\requirements-gpu.txt
+nvidia-cublas-cu12
+nvidia-cudnn-cu12>=9,<10

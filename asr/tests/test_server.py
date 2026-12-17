@@ -26,10 +26,10 @@ class FakeEngine:
 
 @pytest.fixture
 def make():
-    def _make(**kw):
+    def _make(guard=None, **kw):
         engine = FakeEngine()
-        settings = Settings(models={"kn": "fake"}, **kw)
-        return TestClient(create_app(settings, engine)), engine
+        settings = Settings(models={"kn": "fake"}, voice_check=guard is not None, **kw)
+        return TestClient(create_app(settings, engine, guard)), engine
 
     return _make
 

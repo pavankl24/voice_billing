@@ -1,0 +1,6 @@
+# Shopkeeper voice check (ignore customers' voices). On top of requirements.txt.
+# Install: asr\.venv\Scripts\python -m pip install -r asr\requirements-voice.txt
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+torchaudio
+speechbrain>=1.0

@@ -200,7 +200,9 @@ class WhisperEngine:
             vad_parameters={"min_silence_duration_ms": 400, "speech_pad_ms": 250},
             hotwords=hotwords,
             condition_on_previous_text=False,
-            without_timestamps=True,
+            # Keep timestamps on: the Kannada fine-tune was trained with them, and without
+            # them it stops after a word or two on real speech ("ಒಂದು ತೊಗರಿ ಬೆಳೆ" → "ಒಂದು").
+            without_timestamps=False,
             no_speech_threshold=0.6,
             log_prob_threshold=-1.0,
             compression_ratio_threshold=2.4,

@@ -1,7 +1,10 @@
 """HTTP API.
 
-POST /transcribe   audio in, text out (one utterance, up to 30 s)
-GET  /health       which engine and models are set up
+POST   /transcribe    audio in, text out (one utterance, up to 30 s);
+                      once the shopkeeper's voice is set up, other voices are ignored
+POST   /voice/enroll  one set-up sentence of the shopkeeper's voice
+GET    /voice         set-up progress;  DELETE /voice  forget the voice
+GET    /health        which engine and models are set up
 
 Audio and text are never logged or stored; the log has only timings.
 """
@@ -21,6 +24,7 @@ from . import __version__, audio
 from .config import LANGS, Settings
 from .engines import Engine, make_engine
 from .hints import parse_hints
+from .speaker import SetupError, VoiceGuard
 
 log = logging.getLogger("lekka_asr")
 
@@ -29,9 +33,16 @@ def _error(status: int, message: str) -> JSONResponse:
     return JSONResponse({"error": message}, status_code=status)
 
 
-def create_app(settings: Settings | None = None, engine: Engine | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, engine: Engine | None = None, guard: VoiceGuard | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     engine = engine or make_engine(settings)
+    if guard is None and settings.voice_check:
+        import importlib.util
+
+        if importlib.util.find_spec("speechbrain") is None:
+            log.warning("voice check off: install asr/requirements-voice.txt to ignore customers' voices")
+        else:
+            guard = VoiceGuard(threshold=settings.voice_threshold)
     app = FastAPI(title="Lekka speech recognition", version=__version__, docs_url=None, redoc_url=None)
     app.state.settings = settings
     app.state.engine = engine
@@ -45,7 +56,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
             if not allowed:
                 return Response(status_code=403)
             response = Response(status_code=204)
-            response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+            response.headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS"
             response.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
             response.headers["Access-Control-Max-Age"] = "600"
             # Chrome asks before a public site (the live app) calls a computer on the shop's network
@@ -68,49 +79,93 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
     async def health():
         return {"ok": True, "version": __version__, **engine.info()}
 
-    @app.post("/transcribe")
-    async def transcribe(request: Request):
+    async def read_audio(request: Request):
+        """-> (wav, params) or an error response. Audio as the body or a form field 'audio'."""
         if not authorised(request):
             return _error(401, "missing or wrong token")
         length = request.headers.get("content-length")
         if length and length.isdigit() and int(length) > settings.max_bytes:
             return _error(413, "audio too large")
-
-        ctype = request.headers.get("content-type", "")
         params = dict(request.query_params)
-        if ctype.startswith("multipart/form-data"):
+        if request.headers.get("content-type", "").startswith("multipart/form-data"):
             form = await request.form()
             upload = form.get("audio")
             if upload is None or isinstance(upload, str):
                 return _error(400, "send the recording in a form field named 'audio'")
             data = await upload.read()
-            for k in ("lang", "hints"):
-                v = form.get(k)
-                if isinstance(v, str):
+            for k, v in form.items():
+                if k != "audio" and isinstance(v, str):
                     params[k] = v
         else:
             data = await request.body()  # raw audio body, options in the query string
         if len(data) > settings.max_bytes:
             return _error(413, "audio too large")
-
-        lang = (params.get("lang") or "kn").lower()
-        if lang not in LANGS and lang != "auto":
-            return _error(400, f"lang must be one of {', '.join(LANGS)} or auto")
-        hints = parse_hints(params.get("hints"))
-
         try:
             wav = audio.decode(data)
         except audio.AudioError as e:
             return _error(400, str(e))
         if audio.duration(wav) > settings.max_seconds:
             return _error(413, f"recording longer than {int(settings.max_seconds)} s; send one sentence at a time")
-        wav = audio.clean(wav)
+        return audio.clean(wav), params
+
+    @app.post("/transcribe")
+    async def transcribe(request: Request):
+        got = await read_audio(request)
+        if isinstance(got, Response):
+            return got
+        wav, params = got
+        lang = (params.get("lang") or "kn").lower()
+        if lang not in LANGS and lang != "auto":
+            return _error(400, f"lang must be one of {', '.join(LANGS)} or auto")
+        hints = parse_hints(params.get("hints"))
 
         t = time.perf_counter()
+        speaker = None
+        if guard is not None and params.get("voice", "check") != "off":
+            speaker = await run_in_threadpool(guard.check, wav, params.get("name") or "shopkeeper")
+            if speaker is not None and speaker.verdict == "other":
+                # a customer, a helper or the TV: don't even transcribe it
+                ms = (time.perf_counter() - t) * 1000
+                log.info("ignored another voice (score %.2f) in %.0fms", speaker.score, ms)
+                return {"text": "", "ignored": "not the shopkeeper's voice", "speaker": speaker.to_json(), "ms": round(ms)}
         async with busy:
             result = await run_in_threadpool(engine.transcribe, wav, lang, hints)
         ms = (time.perf_counter() - t) * 1000
         log.info("lang=%s audio=%.1fs speech=%.1fs took=%.0fms", lang, result.duration, result.speech, ms)
-        return {**result.to_json(), "ms": round(ms)}
+        out = {**result.to_json(), "ms": round(ms)}
+        if speaker is not None:
+            out["speaker"] = speaker.to_json()
+        return out
+
+    # --- shopkeeper voice set-up ---------------------------------------------------
+
+    def no_guard():
+        return _error(404, "voice check is off on this server (LEKKA_ASR_VOICE=off)")
+
+    @app.post("/voice/enroll")
+    async def voice_enroll(request: Request):
+        """One set-up sentence per call; repeat until `ready` is true."""
+        if guard is None:
+            return no_guard()
+        got = await read_audio(request)
+        if isinstance(got, Response):
+            return got
+        wav, params = got
+        try:
+            return await run_in_threadpool(guard.enroll, wav, params.get("name") or "shopkeeper")
+        except SetupError as e:
+            return _error(422, str(e))
+
+    @app.get("/voice")
+    async def voice_status(request: Request, name: str = "shopkeeper"):
+        if not authorised(request):
+            return _error(401, "missing or wrong token")
+        return no_guard() if guard is None else guard.status(name)
+
+    @app.delete("/voice")
+    async def voice_delete(request: Request, name: str = "shopkeeper"):
+        if not authorised(request):
+            return _error(401, "missing or wrong token")
+        return no_guard() if guard is None else {"deleted": guard.delete(name)}
 
     return app

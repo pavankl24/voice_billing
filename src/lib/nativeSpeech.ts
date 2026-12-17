@@ -1,0 +1,116 @@
+// In the Android app (Capacitor) there is no browser speech recogniser: Android's
+// in-app web view doesn't have one. The LekkaSpeech plugin
+// (android/app/src/main/java/in/lekka/app/LekkaSpeechPlugin.java) runs Android's
+// own recogniser instead, and NativeRecognition below looks to voice.ts exactly
+// like Chrome's webkitSpeechRecognition, so the voice code is the same in both.
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
+
+type PermState = "granted" | "denied" | "prompt" | "prompt-with-rationale";
+
+interface LekkaSpeechPlugin {
+  available(): Promise<{ available: boolean }>;
+  start(o: { id: number; lang: string; interim: boolean; maxAlternatives: number }): Promise<void>;
+  stop(o: { id: number }): Promise<void>;
+  abort(o: { id: number }): Promise<void>;
+  checkPermissions(): Promise<{ microphone: PermState }>;
+  requestPermissions(o?: { permissions: string[] }): Promise<{ microphone: PermState }>;
+  addListener(event: string, fn: (d: any) => void): Promise<PluginListenerHandle>;
+}
+
+export const isNativeApp = Capacitor.isNativePlatform();
+const LekkaSpeech = registerPlugin<LekkaSpeechPlugin>("LekkaSpeech");
+
+const sessions = new Map<number, NativeRecognition>();
+let nextId = 1;
+let listening: Promise<unknown> | null = null;
+
+function on(event: string, fn: (r: NativeRecognition, d: any) => void) {
+  return LekkaSpeech.addListener(event, (d) => {
+    const r = sessions.get(d?.id);
+    if (r) fn(r, d);
+  });
+}
+
+function listen() {
+  listening ??= Promise.all([
+    on("audiostart", (r) => r.onaudiostart?.()),
+    on("speechstart", (r) => r.onspeechstart?.()),
+    on("speechend", (r) => r.onspeechend?.()),
+    on("level", (r, d) => r.onlevel?.(Number(d.level) || 0)),
+    on("result", (r, d) => {
+      // the shape Chrome gives: results[i][j].transcript, results[i].isFinal
+      const alts: any = (d.alternatives as string[]).map((transcript) => ({ transcript }));
+      alts.isFinal = Boolean(d.final);
+      r.onresult?.({ resultIndex: 0, results: [alts] });
+    }),
+    on("error", (r, d) => r.onerror?.({ error: String(d.error) })),
+    on("end", (r, d) => {
+      sessions.delete(d.id);
+      r.onend?.();
+    }),
+  ]);
+  return listening;
+}
+
+/** Same surface as webkitSpeechRecognition, as far as voice.ts uses it. */
+export class NativeRecognition {
+  lang = "kn-IN";
+  continuous = false; // Android: one phrase per session; voice.ts restarts it
+  interimResults = true;
+  maxAlternatives = 3;
+  onaudiostart?: () => void;
+  onspeechstart?: () => void;
+  onspeechend?: () => void;
+  onresult?: (e: any) => void;
+  onerror?: (e: { error: string }) => void;
+  onend?: () => void;
+  /** 0..1 loudness while listening (for the orb); Chrome has no such event */
+  onlevel?: (level: number) => void;
+  private id = 0;
+
+  /** stopped before the plugin was even asked to start (the very first start waits for listeners) */
+  private cancelled = false;
+
+  start() {
+    this.id = nextId++;
+    sessions.set(this.id, this);
+    const id = this.id;
+    listen()
+      .then(() => {
+        if (this.cancelled) return this.finish("aborted");
+        return LekkaSpeech.start({ id, lang: this.lang, interim: this.interimResults, maxAlternatives: this.maxAlternatives }).catch(() => {
+          // the plugin has already sent "error" and "end" for this session
+        });
+      })
+      .catch(() => this.finish("audio-capture")); // the plugin couldn't be reached
+  }
+
+  stop() {
+    this.cancelled = true;
+    void LekkaSpeech.stop({ id: this.id });
+  }
+
+  abort() {
+    this.cancelled = true;
+    void LekkaSpeech.abort({ id: this.id });
+  }
+
+  private finish(error: string) {
+    if (!sessions.delete(this.id)) return;
+    this.onerror?.({ error });
+    this.onend?.();
+  }
+}
+
+/** Microphone permission in the app: Android's own "Allow Lekka to record audio?" pop-up. */
+export async function nativeMicState(): Promise<"granted" | "denied" | "prompt"> {
+  const { microphone } = await LekkaSpeech.checkPermissions();
+  return microphone === "granted" ? "granted" : microphone === "denied" ? "denied" : "prompt";
+}
+
+export async function askNativeMic(): Promise<"granted" | "denied" | "prompt"> {
+  const { microphone } = await LekkaSpeech.requestPermissions({ permissions: ["microphone"] });
+  return microphone === "granted" ? "granted" : microphone === "denied" ? "denied" : "prompt";
+}

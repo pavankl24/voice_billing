@@ -52,6 +52,8 @@ class Settings:
     workers: int = 1  # transcriptions at the same time
     max_bytes: int = 10 * 1024 * 1024
     max_seconds: float = 30.0
+    voice_check: bool = True  # ignore voices that aren't the shopkeeper's (once set up)
+    voice_threshold: float = 0.30
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -65,12 +67,15 @@ class Settings:
             models=models,
             device=os.environ.get("LEKKA_ASR_DEVICE", "auto"),
             compute_type=os.environ.get("LEKKA_ASR_COMPUTE", "default"),
-            cpu_threads=int(os.environ.get("LEKKA_ASR_THREADS", "0")),
+            # one per physical core: measured fastest here (8 of 16 threads: 1.7 s vs 2.0 s at 4)
+            cpu_threads=int(os.environ.get("LEKKA_ASR_THREADS", "0")) or max(1, (os.cpu_count() or 2) // 2),
             host=os.environ.get("LEKKA_ASR_HOST", "127.0.0.1"),
             port=int(os.environ.get("LEKKA_ASR_PORT", "8765")),
             token=os.environ.get("LEKKA_ASR_TOKEN") or None,
             origins=_list("LEKKA_ASR_ORIGINS", DEFAULT_ORIGINS),
             workers=max(1, int(os.environ.get("LEKKA_ASR_WORKERS", "1"))),
+            voice_check=os.environ.get("LEKKA_ASR_VOICE", "on").lower() != "off",
+            voice_threshold=float(os.environ.get("LEKKA_ASR_VOICE_THRESHOLD", "0.30")),
         )
 
     def model_for(self, lang: str) -> str:

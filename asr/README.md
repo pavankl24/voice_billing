@@ -15,13 +15,38 @@ bill lines from it, exactly as it does with Chrome's recogniser today.
 | Learning | voice clips exported from the app → `prepare_clips.py` → `finetune.py` → a shop-tuned model, kept only if it scores better on held-out clips |
 | Privacy | audio is decoded in memory and never written to disk; the log has timings only, never audio or text |
 
-**Status:** the server, its tests and the training scripts are done. Not done yet:
-the app doesn't call this server (see "Connect the app"), and the Kannada model
-isn't downloaded on this PC (about 1 GB, once), so **Kannada accuracy has not been
-measured yet**. Checked so far with the tiny Whisper model and a Windows-voice
-English sentence, clean, as phone audio (webm/opus) and with loud noise mixed in:
-all three heard correctly ("2 kilo sugar and 1 packet milk please") in
-200–400 ms on this laptop's CPU; pure noise gives empty text.
+**Status:** the server, its tests and the training scripts are done, and the
+Kannada model is converted on this PC (248 MB). Not done yet: the app doesn't call
+this server (see "Connect the app"), and on a real shopkeeper's voice the Kannada
+model **isn't accurate enough yet** (below); `voice_check.py` scores recordings of
+`voice-tests/SCRIPT.md` line by line once there are some.
+
+Checked so far (17 Dec 2026):
+
+- **A real shopkeeper voice** (a 2½-minute WhatsApp recording, cut at pauses into
+  39 pieces the way the app would send them, GPU, ~0.35 s a piece): items often
+  come through ("ಒಂದು ಕೆಜಿ ತೊಗರಿ ಬೆಳೆ", "ಒಂದು ಪ್ಯಾಕೆಟ್ ಕೊಡು ಕಲ್ಲುಪ್ಪ ಸಣ್ಣುಪ್ಪು",
+  "ಶೇಂಗಾ ಇದು ಕಳ್ಳೆ ಬೀಜ", "ಸಕ್ರಿ ಬೆಲ್ಲ") but many pieces lose or garble words.
+  **Whisper-Kannada-small isn't good enough yet for natural counter speech**; the
+  next candidates are IndicConformer (trained on natural speech from many
+  districts) and fine-tuning on the shop's own clips.
+  The same recording also found a bug, now fixed: with timestamps turned off this
+  model stopped after a word or two ("ಒಂದು ತೊಗರಿ ಬೆಳೆ" → "ಒಂದು").
+
+- Kannada model, Windows Indian-English voice reading Kannada words:
+  "ondu kilo sakkare, eradu packet haalu kodi" → "ಒಂದು ಕೀಲೋ ಸಕ್ಕರೆ ಇರಾದು ಪ್ಯಾಕೆಟ್
+  ಹಾಲು ಕೋಡಿ", which the app bills as sugar 1 + milk 1 ("ಇರಾದು" for eradu isn't
+  read as 2). "akki ardha kilo, togari bele ondu kilo" lost everything after akki.
+  The model also drops English number words ("two kilo sugar" → "ಕೀಲೋ ಶುಗರ್").
+  A robot voice saying Kannada in an English accent is a hard, unfair test;
+  real voices are the real check.
+- Speed: **0.2–0.5 s per sentence on the RTX 3050** (int8_float16, ~200 MB of
+  GPU memory), 1.7–2 s on the CPU (Whisper small encodes a full 30 s window; beam
+  size barely matters). Same text either way.
+- Tiny Whisper, Windows English voice: clean, phone audio (webm/opus) and loud
+  noise all heard correctly in 200–400 ms; pure noise gives empty text.
+- Shop-word hints help: without "haalu" as a hint the first sentence stopped at
+  "ಪ್ಯಾಕೆಟ".
 
 ## Set up (Windows, once)
 
@@ -29,6 +54,16 @@ all three heard correctly ("2 kilo sugar and 1 packet milk please") in
 python -m venv asr\.venv
 asr\.venv\Scripts\python -m pip install -r asr\requirements.txt
 ```
+
+### Use the NVIDIA GPU (optional, ~5× faster)
+
+```powershell
+asr\.venv\Scripts\python -m pip install -r asr\requirements-gpu.txt
+```
+
+NVIDIA's CUDA 12 libraries (several hundred MB) go into the environment; the
+server finds them by itself (`lekka_asr/__init__.py`) and uses the GPU when
+`LEKKA_ASR_DEVICE` is `auto`. Needs a recent NVIDIA driver; nothing else to install.
 
 ### Get the Kannada model
 
@@ -88,6 +123,41 @@ Errors are `{"error": "..."}` with 400 (not audio, bad `lang`), 401 (token),
 413 (too long or too big). `text` is empty when nothing was said.
 
 `GET /health` says which engine and models are set up.
+
+## Shopkeeper voice: ignore customers
+
+Like setting up "Hey Siri": the shopkeeper records 5 or more sentences (at least
+12 s of speech in total) once. After that, every sentence is checked against that
+voice before it is transcribed:
+
+| Verdict | Score | What happens |
+|---|---|---|
+| `shopkeeper` | ≥ 0.30 | transcribed and billed |
+| `other` | < 0.20 | ignored (customer, helper, TV), not even transcribed: `{"text": "", "ignored": "not the shopkeeper's voice"}` |
+| `unsure` | in between, or under 1 s of speech ("ಸರಿ") | transcribed; the app decides |
+
+- `POST /voice/enroll` with one set-up sentence (same audio formats as `/transcribe`);
+  repeat until the answer says `"ready": true`. A clip that is too short, or sounds
+  like a different person from the earlier ones, is refused with 422 and a reason.
+- `GET /voice` shows progress; `DELETE /voice` forgets the voice.
+- `/transcribe` checks the voice by itself once set up; `?voice=off` skips it.
+- `?name=` keeps more than one voice (e.g. owner and son), default `shopkeeper`.
+- Only the voiceprint is stored, 192 numbers per sentence in
+  `asr/data/voice/<name>.json`, never the audio. Deleting that file removes the voice.
+- Model: SpeechBrain ECAPA-TDNN (VoxCeleb, Apache-2.0, ~80 MB), ~50 ms per check on
+  the CPU. Install `asr/requirements-voice.txt`; without it the server runs with the
+  check off. `LEKKA_ASR_VOICE=off` turns it off; `LEKKA_ASR_VOICE_THRESHOLD` moves the line.
+
+Checked (17 Dec 2026): set up from 6 sentences of the WhatsApp recording, then
+32 of the shopkeeper's 33 other sentences were accepted (scores 0.37–0.85; the
+one miss was a 0.8 s "ಸರಿ", which now counts as `unsure`), and all four Windows
+voices were ignored (scores −0.11 to 0.01) in ~60 ms. **Not checked yet against
+another real person's voice**, which will score higher than a robot voice; that
+test decides whether 0.30 is the right line.
+
+**Works only where Lekka records the audio itself** (this server, or the Android
+app). Chrome's recogniser never gives the app the audio, so the website can't
+check who is speaking.
 
 ## Connect the app (not done)
 

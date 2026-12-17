@@ -1,0 +1,122 @@
+> **Draft — review before publishing; not legal advice.**
+> Fill in every `[bracketed]` item, check each statement against the released app, and host the final
+> version at a public URL (Google Play needs a link to it in the store listing and inside the app).
+
+# Lekka — Privacy Policy
+
+**App:** Lekka (Android package `in.lekka.app`) — Kannada voice billing for kirana shops
+**Developer:** [developer / business name]
+**Contact:** [contact email]
+**Last updated:** [date]
+
+Lekka is a billing and khata (credit) app for shopkeepers. This policy explains what information the
+app handles, where it is kept, and the choices you have. In short: **your shop's data stays on your
+phone**. We do not show ads, we do not sell data, and the app has no analytics or tracking tools.
+
+## 1. Information stored on your phone
+
+When you use Lekka, the following is saved **on your phone only** (in the app's local browser
+storage / IndexedDB):
+
+- bills, items and prices;
+- your customers' names and phone numbers, as you enter them;
+- khata (credit) balances.
+
+This data is not uploaded to us. If you uninstall the app or clear its data, it is deleted from the
+phone, so keep your own backups if you need them.
+
+## 2. Optional sign-in
+
+You can use Lekka without signing in. If you choose to sign in, sign-in is handled by **Firebase
+Authentication**, a Google service, using either:
+
+- your **Google account**, or
+- your **phone number**, verified with a one-time code (OTP) sent by SMS.
+
+Firebase processes the sign-in details (for example your Google account identity or your phone
+number) to sign you in. Google's handling of this data is described in the
+[Firebase privacy information](https://firebase.google.com/support/privacy) and the
+[Google Privacy Policy](https://policies.google.com/privacy).
+
+To delete your sign-in account, [describe how: in-app option / web page / email to [contact email]].
+
+## 3. Microphone and voice billing
+
+Lekka uses the microphone **only for voice billing, and only while the app is open** and you are
+using it.
+
+- **Speech recognition on the phone.** Your speech is turned into text by your phone's speech
+  recogniser. On Android this is normally Google's speech service, and its handling of audio is
+  governed by the [Google Privacy Policy](https://policies.google.com/privacy), not by Lekka.
+- **Optional Lekka speech server.** A shop can choose to run Lekka's own speech server on the shop's
+  own computer. In that case the audio is sent to that computer, processed in memory and **not
+  stored**.
+
+## 4. Optional "Save voice clips" (off by default)
+
+If you turn on **Save voice clips**, the app keeps your recordings together with the corrected text
+**on your phone**. They stay there until you, the shopkeeper, choose to export them (for example, to
+help improve Kannada speech recognition). Nothing is exported automatically. You can turn the
+setting off at any time.
+
+## 5. Optional shopkeeper voice set-up (voiceprint)
+
+If you set up your voice, Lekka creates a **voiceprint**: a set of numbers calculated from the
+shopkeeper's voice. It is **not an audio recording**. It is used so that the app listens to the
+shopkeeper and ignores customers' voices. The voiceprint is stored **only on the shop's own device or
+the shop's own speech server**, and you can delete it at any time.
+
+## 6. Learning data
+
+To get better at understanding your shop, Lekka keeps the sentences it heard and the corrections you
+made **on your phone**. This learning data is only exported if the shopkeeper chooses to export it.
+
+## 7. Camera and barcodes
+
+The camera is used **only for scanning barcodes**. When a barcode is scanned, its number may be looked
+up on [Open Food Facts](https://world.openfoodfacts.org) (openfoodfacts.org) to fill in the product
+name. Only the barcode number is sent for this lookup; camera images are not sent. Open Food Facts
+has its own [privacy policy](https://world.openfoodfacts.org/privacy).
+
+## 8. Sending bills to customers
+
+You can send a bill to a customer by **SMS or WhatsApp**. Lekka opens your phone's own SMS or WhatsApp
+app with the bill text ready; the message is only sent when you send it from that app. The customer's
+phone number and the bill text are then handled by your SMS provider or WhatsApp under their own
+policies.
+
+## 9. What we do not do
+
+- No advertising.
+- No selling or renting of your data.
+- No analytics or tracking tools.
+
+## 10. Permissions the app asks for
+
+| Permission | Why |
+| --- | --- |
+| Microphone (`RECORD_AUDIO`) | Voice billing while the app is open |
+| Camera (`CAMERA`) | Scanning product barcodes |
+| Internet | Optional sign-in, speech recognition, barcode lookups, optional shop speech server |
+
+You can refuse or withdraw the microphone and camera permissions in Android Settings; the rest of the
+app keeps working (you can type bills instead).
+
+## 11. Customers' information
+
+Shopkeepers enter their customers' names, phone numbers and khata balances into Lekka. This
+information stays on the shopkeeper's phone (see section 1). Shopkeepers are responsible for using
+their customers' information fairly and with their customers' knowledge.
+
+## 12. Children
+
+[Confirm: Lekka is a tool for shopkeepers and is not directed at children.]
+
+## 13. Changes to this policy
+
+If this policy changes, we will update the "Last updated" date above and publish the new version at
+[privacy policy URL].
+
+## 14. Contact
+
+Questions or requests about privacy: **[contact email]**

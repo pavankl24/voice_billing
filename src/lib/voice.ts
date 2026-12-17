@@ -3,6 +3,8 @@
 // that drives the water orb animation.
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { isNativeApp, NativeRecognition } from "./nativeSpeech";
+
 type Rec = any;
 
 export type VoiceStatus = "off" | "listening" | "error";
@@ -25,8 +27,12 @@ export interface VoiceCallbacks {
  */
 const SETTLE_MS = 900;
 
-const SR: any =
-  typeof window !== "undefined" ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition : undefined;
+// In the Android app, Android's own recogniser stands in for the browser's (nativeSpeech.ts).
+const SR: any = isNativeApp
+  ? NativeRecognition
+  : typeof window !== "undefined"
+    ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+    : undefined;
 
 export const speechSupported = Boolean(SR);
 
@@ -45,8 +51,10 @@ export const noSpeechMessage = isIOS
 export const MIC_BLOCKED_MESSAGE = "Microphone not allowed · tap “Turn on mic”, or see the steps above to allow it.";
 
 /** The recogniser exists but doesn't do Kannada (some iPhones). */
-const noKannadaMessage = isIOS
-  ? "This iPhone can't recognise Kannada speech. In ⚙ Settings choose “English (India)” and speak the same words (akki ardha kg) — Lekka understands them."
+const noKannadaMessage = isNativeApp
+  ? "This phone's speech recogniser has no Kannada. Install or update the Google app, then in Settings → Google → Voice add Kannada (offline speech). Or choose “English (India)” in ⚙ Settings."
+  : isIOS
+    ? "This iPhone can't recognise Kannada speech. In ⚙ Settings choose “English (India)” and speak the same words (akki ardha kg) — Lekka understands them."
   : "This browser cannot recognise Kannada. Use Chrome on Android, or choose “English (India)” in ⚙ Settings.";
 
 // On phones, opening the microphone a second time for the level meter steals it
@@ -72,6 +80,8 @@ export class VoiceEngine {
   private watchdog: number | undefined;
   /** sessions that ended almost at once, in a row: back off instead of spinning */
   private quickEnds = 0;
+  /** no restart before this time (the watchdog must not undo the slow-down) */
+  private nextSpawnAt = 0;
   /** the same hard error ("network", "audio-capture") in a row */
   private badErrors = 0;
   private log: { at: number; text: string }[] = [];
@@ -121,7 +131,8 @@ export class VoiceEngine {
     // Keep listening nonstop: if the recogniser ever stops on its own, start it again.
     clearInterval(this.watchdog);
     this.watchdog = window.setInterval(() => {
-      if (this.want && !this.running) this.spawn();
+      // respect the slow-down after repeated quick failures (onend sets nextSpawnAt)
+      if (this.want && !this.running && Date.now() >= this.nextSpawnAt) this.spawn();
     }, 1500);
   }
 
@@ -189,6 +200,7 @@ export class VoiceEngine {
     rec.maxAlternatives = 3;
     const startedAt = Date.now();
     rec.onaudiostart = () => this.note("listening");
+    rec.onlevel = (v: number) => this.pulse(v * 0.9); // the Android app reports loudness; Chrome doesn't
     rec.onspeechstart = () => {
       this.speaking = true;
       this.note("speech started");
@@ -272,6 +284,7 @@ export class VoiceEngine {
       this.quickEnds = lived < 400 && !settled ? this.quickEnds + 1 : 0;
       if (this.quickEnds === 3) this.note("mic keeps stopping · retrying slower");
       const delay = this.quickEnds >= 3 ? Math.min(3000, 250 * 2 ** (this.quickEnds - 2)) : 120;
+      this.nextSpawnAt = Date.now() + delay;
       if (this.want) this.restartTimer = window.setTimeout(() => this.want && !this.running && this.spawn(), delay);
     };
     if (this.rec && this.rec !== rec) {
