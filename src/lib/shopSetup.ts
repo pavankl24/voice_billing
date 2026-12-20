@@ -161,8 +161,13 @@ export function priceLine(lineId: string, price: number) {
   setPrice(p.id, price, p.type === "packed" ? line.variantId : undefined);
   for (const l of getState().session.lines) {
     if (l.productId !== p.id || l.rate > 0 || (p.type === "packed" && l.variantId !== line.variantId)) continue;
-    const rs = p.type === "loose" ? readAtoms(keyWords(l.heard)).find((a) => a.unit === "rs" && !a.guess) : undefined;
-    updateLine(l.id, rs ? { rate: price, qty: Math.round((rs.value / price) * 1000) / 1000, byAmount: true } : { rate: price });
+    // A "₹10 worth" line said before the item had a price holds the rupees in qty
+    // (byAmount, rate 0): now qty = rupees / price. Older lines may only have it in heard.
+    const rupees =
+      p.type !== "loose" ? undefined
+      : l.byAmount ? l.qty
+      : readAtoms(keyWords(l.heard)).find((a) => a.unit === "rs" && !a.guess)?.value;
+    updateLine(l.id, rupees ? { rate: price, qty: Math.round((rupees / price) * 1000) / 1000, byAmount: true } : { rate: price });
   }
 }
 

@@ -169,6 +169,19 @@ describe("prices", () => {
     expect(l.qty).toBe(0.125);
   });
 
+  it("a rupee line from the parser (byAmount, rupees held in qty) becomes that many rupees' worth once priced", () => {
+    const cor = packItemToProduct(byId("coriander-leaves"));
+    setState((s) => ({ ...s, products: [cor] }));
+    startSession();
+    addItem({ product: cor, qty: 10, byAmount: true, sure: false, needsVariant: false, heard: "kottambari" });
+    const id = getState().session.lines[0].id;
+    priceLine(id, 80);
+    const l = getState().session.lines[0];
+    expect(l.byAmount).toBe(true);
+    expect(l.amount).toBe(10);
+    expect(l.qty).toBe(0.125);
+  });
+
   it("a dish said with a count goes on the bill as that many plates", () => {
     const p = { ...packItemToProduct(dosa), variants: [{ id: "c-masala-dosa-0", label: "1 plate", size: 0, price: 70 }] };
     setState((s) => ({ ...s, products: [p] }));
