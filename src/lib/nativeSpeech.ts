@@ -10,8 +10,9 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor
 type PermState = "granted" | "denied" | "prompt" | "prompt-with-rationale";
 
 interface LekkaSpeechPlugin {
-  available(): Promise<{ available: boolean }>;
-  start(o: { id: number; lang: string; interim: boolean; maxAlternatives: number }): Promise<void>;
+  /** offline / onDevice: this phone recognises the language without the network (learnt after the first start) */
+  available(): Promise<{ available: boolean; offline?: boolean; onDevice?: boolean }>;
+  start(o: { id: number; lang: string; interim: boolean; maxAlternatives: number; biasing: string[] }): Promise<void>;
   stop(o: { id: number }): Promise<void>;
   abort(o: { id: number }): Promise<void>;
   checkPermissions(): Promise<{ microphone: PermState }>;
@@ -43,7 +44,7 @@ function listen() {
       // the shape Chrome gives: results[i][j].transcript, results[i].isFinal
       const alts: any = (d.alternatives as string[]).map((transcript) => ({ transcript }));
       alts.isFinal = Boolean(d.final);
-      r.onresult?.({ resultIndex: 0, results: [alts] });
+      r.onresult?.({ resultIndex: 0, results: [alts], afterSpeechMs: d.afterSpeechMs });
     }),
     on("error", (r, d) => r.onerror?.({ error: String(d.error) })),
     on("end", (r, d) => {
@@ -60,6 +61,8 @@ export class NativeRecognition {
   continuous = false; // Android: one phrase per session; voice.ts restarts it
   interimResults = true;
   maxAlternatives = 3;
+  /** Android 13+: words this shop says most (item names, commands), to help the recogniser */
+  biasing: string[] = [];
   onaudiostart?: () => void;
   onspeechstart?: () => void;
   onspeechend?: () => void;
@@ -80,7 +83,7 @@ export class NativeRecognition {
     listen()
       .then(() => {
         if (this.cancelled) return this.finish("aborted");
-        return LekkaSpeech.start({ id, lang: this.lang, interim: this.interimResults, maxAlternatives: this.maxAlternatives }).catch(() => {
+        return LekkaSpeech.start({ id, lang: this.lang, interim: this.interimResults, maxAlternatives: this.maxAlternatives, biasing: this.biasing }).catch(() => {
           // the plugin has already sent "error" and "end" for this session
         });
       })
@@ -104,7 +107,7 @@ export class NativeRecognition {
   }
 }
 
-/** Microphone permission in the app: Android's own "Allow Lekka to record audio?" pop-up. */
+/** Microphone permission in the app: Android's own "Allow Opeska to record audio?" pop-up. */
 export async function nativeMicState(): Promise<"granted" | "denied" | "prompt"> {
   const { microphone } = await LekkaSpeech.checkPermissions();
   return microphone === "granted" ? "granted" : microphone === "denied" ? "denied" : "prompt";
@@ -113,4 +116,15 @@ export async function nativeMicState(): Promise<"granted" | "denied" | "prompt">
 export async function askNativeMic(): Promise<"granted" | "denied" | "prompt"> {
   const { microphone } = await LekkaSpeech.requestPermissions({ permissions: ["microphone"] });
   return microphone === "granted" ? "granted" : microphone === "denied" ? "denied" : "prompt";
+}
+
+/** Can this phone recognise speech offline (pack installed)? Known after the first start; Android 13+ only. */
+export async function nativeSpeechInfo(): Promise<{ offline: boolean; onDevice: boolean }> {
+  if (!isNativeApp) return { offline: false, onDevice: false };
+  try {
+    const r = await LekkaSpeech.available();
+    return { offline: Boolean(r.offline), onDevice: Boolean(r.onDevice) };
+  } catch {
+    return { offline: false, onDevice: false };
+  }
 }

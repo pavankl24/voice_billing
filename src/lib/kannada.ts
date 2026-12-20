@@ -118,6 +118,24 @@ export function keyWords(input: string): string[] {
   return c.split(" ").map(soundKey).filter(Boolean);
 }
 
+/**
+ * A looser key than soundKey, for words the recogniser half-missed: e/i and o/u
+ * merged, "y"/"h" glides dropped, the last vowel dropped. "ಮೊಟ್ಟಿ" and "ಮೊಟ್ಟೆ"
+ * (egg) both become "mut". Only used to suggest an item, never as a sure match.
+ */
+export function looseKey(key: string): string {
+  return looseForm(key).replace(/[aiu]+$/, "");
+}
+
+/** looseKey with the last vowel kept: tells "ಮೊಟ್ಟಿ" (egg, muti) from "moth" (mut). */
+export function looseForm(key: string): string {
+  return key
+    .replace(/e/g, "i")
+    .replace(/o/g, "u")
+    .replace(/(?<=[a-z])[yh]/g, "")
+    .replace(/(.)\1+/g, "$1");
+}
+
 export function levenshtein(a: string, b: string): number {
   if (a === b) return 0;
   if (!a.length) return b.length;

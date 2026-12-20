@@ -3,6 +3,7 @@
 // that drives the water orb animation.
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { STABLE_MS } from "./earlyCommit";
 import { isNativeApp, NativeRecognition } from "./nativeSpeech";
 
 type Rec = any;
@@ -10,8 +11,13 @@ type Rec = any;
 export type VoiceStatus = "off" | "listening" | "error";
 
 export interface VoiceCallbacks {
-  /** final text, with up to 3 alternatives from the recogniser */
-  onFinal: (alternatives: string[]) => void;
+  /** final text, with up to 3 alternatives from the recogniser; `session` names the recogniser session */
+  onFinal: (alternatives: string[], session?: number) => void;
+  /**
+   * The interim words have not changed for STABLE_MS: the app may act on them now
+   * (earlyCommit.ts) and reconcile when the final words of the same session come.
+   */
+  onStable?: (text: string, session: number) => void;
   onInterim: (text: string) => void;
   onStatus: (s: VoiceStatus, message?: string) => void;
   /**
@@ -26,6 +32,12 @@ export interface VoiceCallbacks {
  * screen have not changed for this long, use them at once: the reply feels instant.
  */
 const SETTLE_MS = 900;
+
+/** Wait before starting the next session after one ends. The Android plugin has
+ *  already cleaned up when it says "end", so it restarts at once; Chrome needs a beat. */
+const RESTART_MS = isNativeApp ? 0 : 60;
+
+const DEV = Boolean(import.meta.env?.DEV);
 
 // In the Android app, Android's own recogniser stands in for the browser's (nativeSpeech.ts).
 const SR: any = isNativeApp
@@ -44,17 +56,17 @@ export const isIOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && typ
 export const noSpeechMessage = isIOS
   ? "On iPhone, voice works in Safari: open this same address in Safari (and turn on Settings → Siri → Dictation). You can type here."
   : /Firefox\//.test(ua)
-    ? "Firefox can't turn speech into text. Open Lekka in Chrome (or Edge) for voice. You can type here."
-    : "This browser can't turn speech into text. Open Lekka in Chrome for voice. You can type here.";
+    ? "Firefox can't turn speech into text. Open Opeska in Chrome (or Edge) for voice. You can type here."
+    : "This browser can't turn speech into text. Open Opeska in Chrome for voice. You can type here.";
 
-/** The phone refused Lekka the microphone (the banner then shows how to allow it). */
+/** The phone refused Opeska the microphone (the banner then shows how to allow it). */
 export const MIC_BLOCKED_MESSAGE = "Microphone not allowed · tap “Turn on mic”, or see the steps above to allow it.";
 
 /** The recogniser exists but doesn't do Kannada (some iPhones). */
 const noKannadaMessage = isNativeApp
   ? "This phone's speech recogniser has no Kannada. Install or update the Google app, then in Settings → Google → Voice add Kannada (offline speech). Or choose “English (India)” in ⚙ Settings."
   : isIOS
-    ? "This iPhone can't recognise Kannada speech. In ⚙ Settings choose “English (India)” and speak the same words (akki ardha kg) — Lekka understands them."
+    ? "This iPhone can't recognise Kannada speech. In ⚙ Settings choose “English (India)” and speak the same words (akki ardha kg) — Opeska understands them."
   : "This browser cannot recognise Kannada. Use Chrome on Android, or choose “English (India)” in ⚙ Settings.";
 
 // On phones, opening the microphone a second time for the level meter steals it
@@ -85,6 +97,10 @@ export class VoiceEngine {
   /** the same hard error ("network", "audio-capture") in a row */
   private badErrors = 0;
   private log: { at: number; text: string }[] = [];
+  private hints: string[] = [];
+  private sessionNo = 0;
+  /** when the last session ended (dev timing: the gap until the next one listens) */
+  private endedAt = 0;
 
   constructor(cb: VoiceCallbacks, lang = "kn-IN") {
     this.cb = cb;
@@ -98,6 +114,18 @@ export class VoiceEngine {
 
   private note(text: string) {
     this.log = [{ at: Date.now(), text }, ...this.log].slice(0, 30);
+  }
+
+  /** Words to help the recogniser (Android 13+): the shop's most-used item names and commands. */
+  setHints(words: string[]) {
+    this.hints = words;
+  }
+
+  /** Development builds only: timings in the Mic check log and the console. */
+  private timing(text: string) {
+    if (!DEV) return;
+    this.note(`⏱ ${text}`);
+    console.debug(`[voice] ${text}`);
   }
 
   setLang(lang: string) {
@@ -174,18 +202,24 @@ export class VoiceEngine {
   }
 
   /** Pass on a finished phrase once (Android sometimes delivers the same one twice). */
-  private deliver(alts: string[]) {
+  private deliver(alts: string[], session?: number) {
     const first = alts[0] ?? "";
     const now = Date.now();
     if (!first || (first === this.lastFinal && now - this.lastFinalAt < 2500)) return;
     this.lastFinal = first;
     this.lastFinalAt = now;
     this.note(`heard: ${first}`);
-    this.cb.onFinal(alts.filter(Boolean));
+    this.cb.onFinal(alts.filter(Boolean), session);
   }
 
   private spawn() {
     const rec: Rec = new SR();
+    const session = ++this.sessionNo;
+    let stableTimer: number | undefined;
+    let stableSent = "";
+    let speechEndAt = 0;
+    let lastChangeAt = 0;
+    if (isNativeApp && this.hints.length) rec.biasing = this.hints;
     // Words heard but not yet confirmed. On phones the recogniser sometimes
     // closes without confirming the last phrase; then these words were lost and
     // the shopkeeper had to say it twice. Now they are used when it closes.
@@ -199,7 +233,10 @@ export class VoiceEngine {
     rec.interimResults = true;
     rec.maxAlternatives = 3;
     const startedAt = Date.now();
-    rec.onaudiostart = () => this.note("listening");
+    rec.onaudiostart = () => {
+      this.note("listening");
+      if (this.endedAt) this.timing(`mic back ${Date.now() - this.endedAt} ms after the last phrase`);
+    };
     rec.onlevel = (v: number) => this.pulse(v * 0.9); // the Android app reports loudness; Chrome doesn't
     rec.onspeechstart = () => {
       this.speaking = true;
@@ -207,6 +244,7 @@ export class VoiceEngine {
     };
     rec.onspeechend = () => {
       this.speaking = false;
+      speechEndAt = Date.now();
     };
     rec.onresult = (e: any) => {
       if (settled) return;
@@ -221,10 +259,30 @@ export class VoiceEngine {
         if (r.isFinal) {
           const alts: string[] = [];
           for (let j = 0; j < r.length; j++) alts.push(r[j].transcript.trim());
-          this.deliver(alts);
+          if (DEV) {
+            const after = e.afterSpeechMs ?? (speechEndAt ? Date.now() - speechEndAt : undefined);
+            // how much sooner the steady interim words were handed over (and could be acted on)
+            const early = stableSent && lastChangeAt ? ` · steady words ${Date.now() - lastChangeAt - STABLE_MS} ms before it` : "";
+            if (after !== undefined) this.timing(`final ${after} ms after speech ended${early}`);
+          }
+          this.deliver(alts, session);
         } else interim += r[0].transcript;
       }
+      const prev = unconfirmed;
       unconfirmed = interim.trim();
+      // words that stop changing may be acted on before Google confirms them
+      // (the clock restarts only when the words change, not on every repeat)
+      if (unconfirmed !== prev) {
+        clearTimeout(stableTimer);
+        lastChangeAt = Date.now();
+      }
+      if (unconfirmed !== prev && unconfirmed && this.cb.onStable && unconfirmed !== stableSent) {
+        stableTimer = window.setTimeout(() => {
+          if (this.rec !== rec || settled || !this.want || !unconfirmed || unconfirmed === stableSent) return;
+          stableSent = unconfirmed;
+          this.cb.onStable?.(unconfirmed, session);
+        }, STABLE_MS);
+      }
       if (unconfirmed && (this.cb.canSettle?.(unconfirmed) ?? true)) {
         settleTimer = window.setTimeout(() => {
           if (this.rec !== rec || settled || !unconfirmed || !this.want) return;
@@ -232,7 +290,7 @@ export class VoiceEngine {
           this.note("used before Google confirmed (faster)");
           const text = unconfirmed;
           unconfirmed = "";
-          this.deliver([text]);
+          this.deliver([text], session);
           try {
             rec.abort(); // drop the late confirmation; onend starts a fresh recogniser
           } catch {
@@ -273,17 +331,19 @@ export class VoiceEngine {
     };
     rec.onend = () => {
       clearTimeout(settleTimer);
+      clearTimeout(stableTimer);
       if (this.rec !== rec) return; // an older recogniser finishing late
       this.running = false;
       this.speaking = false;
-      if (unconfirmed && this.want) this.deliver([unconfirmed]);
+      this.endedAt = Date.now();
+      if (unconfirmed && this.want) this.deliver([unconfirmed], session);
       unconfirmed = "";
       // Restart quickly (words said while it is off are lost) — but if sessions
       // keep ending at once (mic busy, no network), slow down instead of spinning.
       const lived = Date.now() - startedAt;
       this.quickEnds = lived < 400 && !settled ? this.quickEnds + 1 : 0;
       if (this.quickEnds === 3) this.note("mic keeps stopping · retrying slower");
-      const delay = this.quickEnds >= 3 ? Math.min(3000, 250 * 2 ** (this.quickEnds - 2)) : 120;
+      const delay = this.quickEnds >= 3 ? Math.min(3000, 250 * 2 ** (this.quickEnds - 2)) : RESTART_MS;
       this.nextSpawnAt = Date.now() + delay;
       if (this.want) this.restartTimer = window.setTimeout(() => this.want && !this.running && this.spawn(), delay);
     };
@@ -303,7 +363,7 @@ export class VoiceEngine {
       this.note("start failed · retrying");
       this.running = false;
       clearTimeout(this.restartTimer);
-      this.restartTimer = window.setTimeout(() => this.want && !this.running && this.spawn(), 250);
+      this.restartTimer = window.setTimeout(() => this.want && !this.running && this.spawn(), 150);
     }
   }
 

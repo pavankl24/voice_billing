@@ -1,4 +1,4 @@
-"""Train Lekka's bill-understanding model and export it for the phone.
+"""Train Opeska's bill-understanding model and export it for the phone.
 
     ml/.venv/Scripts/python ml/train_nlu.py                 # train on ml/data/train.jsonl
     ml/.venv/Scripts/python ml/train_nlu.py --real ml/data/real   # + the shops' corrections (learning loop)
@@ -213,6 +213,28 @@ def export(model: Tagger, metrics: dict, version: int, data_info: dict):
     return deq, len(blob)
 
 
+def load_exported(path_json: str, path_bin: str) -> "Tagger | None":
+    """The model the phone uses now (int8 weights as exported), to compare on the same test set."""
+    if not (os.path.exists(path_json) and os.path.exists(path_bin)):
+        return None
+    man = json.load(open(path_json, encoding="utf-8"))
+    blob = open(path_bin, "rb").read()
+    state = {}
+    for t in man["tensors"]:
+        shape, size = t["shape"], int(np.prod(t["shape"]))
+        if t["dtype"] == "f32":
+            a = np.frombuffer(blob, dtype=np.float32, count=size, offset=t["offset"]).reshape(shape)
+        else:
+            rows = shape[0]
+            q = np.frombuffer(blob, dtype=np.int8, count=size, offset=t["offset"]).reshape(rows, -1).astype(np.float32)
+            scale = np.frombuffer(blob, dtype=np.float32, count=rows, offset=t["scale_offset"])
+            a = (q * scale[:, None]).reshape(shape)
+        state[t["name"]] = torch.from_numpy(a.copy())
+    m = Tagger(**man["config"])
+    m.load_state_dict(state)
+    return m
+
+
 def write_parity(model: Tagger, deq: dict, exs: list[dict]):
     """Reference outputs (from the int8 weights) the TypeScript model must reproduce."""
     m = Tagger(**model.config)
@@ -237,7 +259,11 @@ def main():
     ap.add_argument("--real-weight", type=int, default=5, help="repeat each real example this many times")
     ap.add_argument("--force", action="store_true", help="write the model even if it scores lower")
     ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--threads", type=int, default=0, help="CPU threads for torch (0 = torch default)")
+    ap.add_argument("--gate-extra", nargs="*", default=[], help="more held-out .jsonl sets the new model must also not be worse on (e.g. an older test.jsonl)")
     args = ap.parse_args()
+    if args.threads:
+        torch.set_num_threads(args.threads)
 
     random.seed(args.seed)
     torch.manual_seed(args.seed)
@@ -245,6 +271,8 @@ def main():
     check_parity(os.path.join(data, "parity.json"))
     train = load([os.path.join(data, "train.jsonl")])
     valid = load([os.path.join(data, "valid.jsonl")])
+    test_path = os.path.join(data, "test.jsonl")
+    test = load([test_path]) if os.path.exists(test_path) else []
     real_train, real_valid = [], []
     if args.real:
         real = load(sorted(glob.glob(os.path.join(args.real, "*.jsonl"))))
@@ -262,6 +290,7 @@ def main():
     steps = args.epochs * math.ceil(len(train) / args.batch)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=args.lr, total_steps=steps, pct_start=0.1)
 
+    started = time.time()
     for epoch in range(args.epochs):
         model.train()
         random.shuffle(train)
@@ -280,24 +309,39 @@ def main():
         m = evaluate(model, valid, device)
         print(f"epoch {epoch + 1}: loss {total / math.ceil(len(train) / args.batch):.4f}  valid {m}  ({time.time() - t0:.0f}s)")
 
+    train_minutes = round((time.time() - started) / 60, 1)
     metrics = dict(synthetic=evaluate(model, valid, device))
+    if test:
+        metrics["test"] = evaluate(model, test, device)
     if real_valid:
         metrics["real"] = evaluate(model, real_valid, device)
-    print("final:", metrics)
+    extra = {f"extra:{os.path.basename(p)}": load([p]) for p in args.gate_extra}
+    for key, exs in extra.items():
+        metrics[key] = evaluate(model, exs, device)
+    print(f"final ({train_minutes} min):", metrics)
 
-    # Gate: don't replace a better model.
+    # Gate: don't replace a better model. Both models are scored on the SAME held-out
+    # sentences (test.jsonl, and the shops' held-out real sentences), so the comparison
+    # is fair even after generate.ts changed.
     old_path = os.path.join(OUT_DIR, "nlu.json")
     version = 1
     if os.path.exists(old_path):
         old = json.load(open(old_path, encoding="utf-8"))
         version = old.get("version", 0) + 1
-        for key in ("synthetic", "real"):
-            if key in metrics and key in old.get("metrics", {}):
-                if metrics[key]["span_f1"] + 0.002 < old["metrics"][key]["span_f1"] and not args.force:
-                    print(f"NOT saved: {key} span F1 {metrics[key]['span_f1']} < current {old['metrics'][key]['span_f1']}")
-                    return
+        current = load_exported(old_path, os.path.join(OUT_DIR, "nlu.bin"))
+        if current is not None:
+            current = current.to(device)
+            for key, exs in (("test", test), ("real", real_valid), ("synthetic", valid), *extra.items()):
+                if not exs:
+                    continue
+                was = evaluate(current, exs, device)
+                print(f"current model on {key}: {was}")
+                if (key in ("test", "real") or key.startswith("extra:")) and not args.force:
+                    if metrics[key]["exact"] < was["exact"] or metrics[key]["span_f1"] < was["span_f1"]:
+                        print(f"NOT saved: new model is not better on {key} ({metrics[key]} vs {was})")
+                        return
     model = model.cpu()
-    info = dict(train=len(train), real_train=len(real_train), real_valid=len(real_valid))
+    info = dict(train=len(train), test=len(test), real_train=len(real_train), real_valid=len(real_valid), epochs=args.epochs, train_minutes=train_minutes, device=device)
     deq, size = export(model, metrics, version, info)
     write_parity(model, deq, valid[:12])
     print(f"saved model v{version} ({size / 1024:.0f} KB) to public/models/")

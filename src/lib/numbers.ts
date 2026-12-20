@@ -112,7 +112,8 @@ for (const [ws, n] of UNITS.concat(TEENS.slice(0, 1))) {
 
 const FRACTIONS = new Map<string, number>();
 for (const [words, n] of [
-  [["ardha", "arda", "ardh", "ಅರ್ಧ", "ಅರ್ಧಾ", "half", "aadha", "adha", "aadhaa", "ಆಧಾ", "ಅಧಾ"], 0.5],
+  // "half" also as the recogniser writes it in Kannada script: "ಹಾಫ್" ("ಹಾಫ್ ಮೀಲ್ಸ್", "ಹಾಫ್ ಕೆಜಿ")
+  [["ardha", "arda", "ardh", "ಅರ್ಧ", "ಅರ್ಧಾ", "half", "aadha", "adha", "aadhaa", "ಆಧಾ", "ಅಧಾ", "haaf", "ಹಾಫ್", "ಹಾಪ್", "ಹಾಫು"], 0.5],
   [["kaalu", "kaal", "ಕಾಲು", "ಕಾಲ್", "quarter", "pav", "paav", "paavu", "pao", "pau", "ಪಾವು", "ಪಾವ್"], 0.25],
   [["mukkaalu", "mukkal", "mukkaal", "ಮುಕ್ಕಾಲು", "ಮುಕ್ಕಾಲ್"], 0.75],
   // Hindi, used across North Karnataka: dedh = 1½, dhai = 2½
@@ -140,11 +141,28 @@ for (const [words, u] of [
   [["packet", "packets", "pkt", "paket", "pyaket", "paakit", "pack", "ಪ್ಯಾಕೆಟ್", "ಪ್ಯಾಕ್", "cover", "kavar", "kavaru", "ಕವರ್",
     "pottana", "ಪೊಟ್ಟಣ", "bottle", "baatli", "batli", "ಬಾಟಲ್", "ಬಾಟ್ಲಿ"], "packet"],
   [["piece", "pieces", "pcs", "pc", "pis", "pees", "peesu", "ಪೀಸ್"], "piece"],
+  // hotels count dishes and drinks: "ಮೂರು ಪ್ಲೇಟ್ ಇಡ್ಲಿ", "ಎರಡು ಕಪ್ ಕಾಫಿ", "ಒಂದು ಗ್ಲಾಸ್ ಮಜ್ಜಿಗೆ"
+  [["plate", "plates", "plet", "pleat", "ಪ್ಲೇಟ್", "ಪ್ಲೇಟು", "ಪ್ಲೇಟ", "ಪ್ಲೆಟ್", "cup", "cups", "kap", "ಕಪ್", "ಕಪ್ಪು", "glass", "glasses", "glaas",
+    "ಗ್ಲಾಸ್", "ಗ್ಲಾಸು", "ಲೋಟ", "lota", "loota", "bowl", "ಬೌಲ್", "battalu", "ಬಟ್ಟಲು"], "piece"],
   [["dozen", "dajan", "darjan", "dazan", "ಡಜನ್", "ಡಜನು"], "dozen"],
   [["rs", "rupees", "rupee", "rupayi", "rupai", "rupaayi", "rupaay", "rupaye", "rupaya", "rupyaan", "rupayige", "rupayidu",
     "ರೂಪಾಯಿ", "ರುಪಾಯಿ", "ರೂಪಾಯ್", "ರೂಪಾಯಿಗೆ", "ರೂಪಾಯಿದು", "ರೂ"], "rs"],
 ] as [string[], UnitWord][]) {
   for (const w of words) UNIT_WORDS.set(key(w), u);
+}
+
+/**
+ * Hotel portions: "ಹಾಫ್ ಮೀಲ್ಸ್" / "ಅರ್ಧ ಪ್ಲೇಟ್ ಬಿರಿಯಾನಿ" (half) and "ಫುಲ್ ಮೀಲ್ಸ್" (full).
+ * "half" words are fractions (½) for anything sold by weight; for a dish with half and
+ * full plates they pick the plate (parser.buildItem).
+ */
+const FULL = new Set(["full", "fullu", "ಫುಲ್", "ಫುಲ್ಲು", "ಫುಲ್ಲ್", "ಪುಲ್", "ಫುಲ್ಲ"].map(key));
+export function isFullWord(word: string): boolean {
+  return FULL.has(word);
+}
+/** a word that is "half" (ardha, half, ಹಾಫ್, aadha) */
+export function isHalfWord(word: string): boolean {
+  return FRACTIONS.get(word) === 0.5;
 }
 
 export function unitOf(word: string): UnitWord | undefined {
@@ -198,6 +216,8 @@ export function readNumber(words: string[], i: number): { value: number; len: nu
     } else break;
     len++;
   }
+  // "ಒಂದು ಅರ್ಧ kg" is "a half kilo": "ondu" is the article here, not 1 (1½ is "ಒಂದೂವರೆ")
+  if (len === 1 && value === 1 && FRACTIONS.get(words[i + 1] ?? "") === 0.5) return { value: 0.5, len: 2 };
   // "ondu kaalu" → 1¼, "eradu mukkaalu" → 2¾
   if (words[i + len] && (FRACTIONS.get(words[i + len]) ?? 1) < 1 && Number.isInteger(value) && value < 100) {
     value += FRACTIONS.get(words[i + len])!;

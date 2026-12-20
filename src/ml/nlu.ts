@@ -1,4 +1,4 @@
-// Runs Lekka's trained bill-understanding model on the phone, offline, in plain
+// Runs Opeska's trained bill-understanding model on the phone, offline, in plain
 // TypeScript (no ML library to download). Same maths as ml/train_nlu.py:
 // character CNN + word hash embedding → 2 attention layers → a tag per word and
 // a "shop talk" score. ~0.5 M numbers, a few milliseconds per sentence.

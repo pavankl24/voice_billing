@@ -1,6 +1,6 @@
 {
- "version": 2,
- "created": "2026-12-16 20:07",
+ "version": 4,
+ "created": "2026-12-19 19:45",
  "tags": [
   "O",
   "IB",
@@ -25,16 +25,32 @@
  "hash_buckets": 4096,
  "metrics": {
   "synthetic": {
-   "span_f1": 0.9932,
-   "exact": 0.985,
-   "talk_acc": 0.9995,
-   "n": 6000
+   "span_f1": 0.9947,
+   "exact": 0.9872,
+   "talk_acc": 0.9998,
+   "n": 9600
+  },
+  "test": {
+   "span_f1": 0.9953,
+   "exact": 0.9876,
+   "talk_acc": 0.9996,
+   "n": 5000
+  },
+  "extra:test_v3.jsonl": {
+   "span_f1": 0.9924,
+   "exact": 0.9808,
+   "talk_acc": 0.9992,
+   "n": 5000
   }
  },
  "data": {
-  "train": 144000,
+  "train": 230400,
+  "test": 5000,
   "real_train": 0,
-  "real_valid": 0
+  "real_valid": 0,
+  "epochs": 10,
+  "train_minutes": 36.2,
+  "device": "cpu"
  },
  "tensors": [
   {

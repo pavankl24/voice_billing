@@ -9,6 +9,7 @@
 // phone numbers, khata or payment talk (only Bill-screen sentences are logged).
 import { buildItem, findProducts, readAtoms } from "../lib/parser";
 import { isNumberWord, unitOf } from "../lib/numbers";
+import { PARCEL_ID } from "../lib/parcel";
 import type { BillLine, Product } from "../lib/types";
 import { tokenize, type Tag } from "./features";
 
@@ -39,7 +40,7 @@ export interface LearnRecord {
 }
 
 // ── storage: IndexedDB on the phone, memory in tests ──
-const DB = "lekka-learning";
+const DB = "lekka-learning"; // old name kept so saved data still loads
 const MAX_RECORDS = 5000;
 let mem: Map<string, LearnRecord> | null = null;
 
@@ -115,7 +116,10 @@ export function logSentence(args: {
   modelVersion?: number;
   predicted?: { tags: Tag[]; talk: number };
 }): void {
-  const lines = args.after.filter((l) => args.before.get(l.id) !== `${l.productId}|${l.qty}|${l.variantId}`).map(ref);
+  // the parcel charge line is not something the sentence said: never learned from
+  const lines = args.after
+    .filter((l) => l.productId !== PARCEL_ID && args.before.get(l.id) !== `${l.productId}|${l.qty}|${l.variantId}`)
+    .map(ref);
   const rec: LearnRecord = {
     id: Math.random().toString(36).slice(2, 10) + Date.now().toString(36),
     at: Date.now(),
@@ -154,8 +158,39 @@ export function lineRemoved(lineId: string): void {
   void put("records", rec).catch(() => {});
 }
 
+// ── learning the shop's own words ──
+let aliasLearner: ((productId: string, heard: string) => void) | null = null;
+let productsNow: (() => Product[]) | null = null;
+
+/** voiceController hands in billing.learnAlias and the product list (this file can't import billing). */
+export function setAliasLearner(learn: (productId: string, heard: string) => void, products: () => Product[]): void {
+  aliasLearner = learn;
+  productsNow = products;
+}
+
+/**
+ * Lines whose name was only a near-miss guess (yellow, e.g. "ಮೊಟ್ಟಿ" → egg) that the
+ * shopkeeper confirmed (tapped OK, so no longer yellow) and billed: the heard word is
+ * that item's name in this shop. Lines still yellow at saving teach nothing.
+ */
+export function confirmedNearMisses(lines: BillLine[], catalog: Product[]): { productId: string; heard: string }[] {
+  const out: { productId: string; heard: string }[] = [];
+  for (const l of lines) {
+    if (l.check || !l.heard.trim()) continue;
+    const product = catalog.find((p) => p.id === l.productId);
+    if (!product) continue;
+    const words = tokenize(l.heard);
+    const exact = findProducts(words, [product]).some((m) => m.score >= 0.88 && m.len === words.length);
+    if (!exact && !out.some((o) => o.productId === l.productId && o.heard === l.heard)) out.push({ productId: l.productId, heard: l.heard });
+  }
+  return out;
+}
+
 /** The bill was saved: every sentence behind its lines is confirmed (unless corrected). */
 export function billSaved(lines: BillLine[]): void {
+  if (aliasLearner && productsNow) {
+    for (const { productId, heard } of confirmedNearMisses(lines, productsNow())) aliasLearner(productId, heard);
+  }
   const seen = new Set<string>();
   for (const l of lines) {
     const rec = recent.get(byLine.get(l.id) ?? "");

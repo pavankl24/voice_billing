@@ -112,13 +112,13 @@ describe("ignores talk that is not billing", () => {
 describe("commands", () => {
   const types = (t: string) => parse(t).actions.map((a) => a.type);
   it("start / end", () => {
-    expect(types("lekka bill shuru maadi")).toEqual(["start"]);
+    expect(types("hey nova bill shuru maadi")).toEqual(["start"]);
     expect(types("ಬಿಲ್ ಶುರು")).toEqual(["start"]);
     expect(types("bill mugisi")).toEqual(["end"]);
     expect(types("total heli")).toEqual(["end"]);
   });
   it("start and items in one breath", () => {
-    expect(types("lekka bill shuru eradu kg sakkare")).toEqual(["start", "add"]);
+    expect(types("hey nova bill shuru eradu kg sakkare")).toEqual(["start", "add"]);
   });
   it("undo, clear, hold", () => {
     expect(types("kone item cancel")).toEqual(["undo"]);
@@ -181,10 +181,10 @@ describe("rice phrases from the shop test", () => {
 });
 
 describe("stop word", () => {
-  it.each(["Lekka stop", "ಲೆಕ್ಕ ನಿಲ್ಲಿಸು", "mic off", "hey lekka saaku", "ಯಲಕ್ಕ ಸ್ಟಾಪ್", "ಏಲಕ್ಕಿ ಸ್ಟಾಪ್"])("%s stops listening", (t) => {
+  it.each(["Nova stop", "ನೋವಾ ನಿಲ್ಲಿಸು", "hey nova saaku", "ಹೇ ನೋವಾ ಸ್ಟಾಪ್", "mic off"])("%s stops listening", (t) => {
     expect(isStopCommand(t)).toBe(true);
   });
-  // the phone often drops "Lekka" and hears only "stop": said alone, it pauses too
+  // the phone often drops "Nova" and hears only "stop": said alone, it pauses too
   it.each(["stop", "Stop", "ಸ್ಟಾಪ್", "ನಿಲ್ಲಿಸು", "stop stop"])("%s alone stops listening", (t) => {
     expect(isStopCommand(t)).toBe(true);
   });
@@ -195,20 +195,20 @@ describe("stop word", () => {
 
 describe("wake word", () => {
   it.each([
-    "hey lekka", "ಹೇ ಲೆಕ್ಕ", "Hey Lekha", "ಹೇಲೆಕ್ಕ", "ಹೈ ಲೆಕ್ಕಾ", "ಏ ಲಕ್ಕ", "heylekka", "hey leka",
+    "hey nova", "Hey Nova", "heynova", "ನೋವಾ", "ಹೇ ನೋವಾ", "ಹೇ ನೋವ", "ಹೇನೋವಾ", "ಹೈ ನೋವಾ", "ನೊವಾ", "ಹೇ ನೋವು", "hey noah", "hello nova",
     "billing start", "start billing", "ಬಿಲ್ಲಿಂಗ್ ಶುರು", "ಹೊಸ ಬಿಲ್", "bill start maadi",
   ])("%s starts a bill", (t) => {
     expect(parse(t).actions.map((a) => a.type)).toEqual(["start"]);
   });
-  it.each(["ಯಲಕ್ಕ", "ಏಲಕ್ಕಿ", "ಯೆಲಕ್ಕ", "ಹೇ ಯಲಕ್ಕ"])("%s (as heard on a phone) starts a bill", (t) => {
-    expect(parse(t).actions.map((a) => a.type)).toEqual(["start"]);
+  it("Hey Nova followed by items starts and adds", () => {
+    expect(parse("ಹೇ ನೋವಾ ಎರಡು ಕೆಜಿ ಸಕ್ಕರೆ").actions.map((a) => a.type)).toEqual(["start", "add"]);
+  });
+  it.each(["ಏಲಕ್ಕಿ", "elakki", "ಲೆಕ್ಕ", "ನೋವು ಇದೆ", "ಇನ್ನೋವಾ ಕಾರು", "ನೋಡು ಅಣ್ಣ"])("%s does not wake it", (t) => {
+    expect(parse(t).actions.map((a) => a.type)).not.toContain("start");
   });
   it("ಏಲಕ್ಕಿ with a quantity is cardamom", () => {
     const items = adds("ನೂರು ಗ್ರಾಂ ಏಲಕ್ಕಿ");
     expect(items.map((i) => [i.product.id, i.qty])).toEqual([["cardamom", 0.1]]);
-  });
-  it("ಯಲಕ್ಕ followed by items starts and adds", () => {
-    expect(parse("ಯಲಕ್ಕ ಎರಡು ಕೆಜಿ ಸಕ್ಕರೆ").actions.map((a) => a.type)).toEqual(["start", "add"]);
   });
   it("ordinary talk with a similar word later in the sentence does not", () => {
     expect(parse("naanu ninge eega helake aagalla").ignored).toBe(true);

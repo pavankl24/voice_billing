@@ -1,7 +1,7 @@
 // One place that understands a spoken sentence: the trained model when it is
 // loaded and sure of itself, the hand-written rules otherwise. Commands the
-// model is not trained for (Hey Lekka, total, hold, cancel, price changes) always
-// come from the rules.
+// model is not trained for (Hey Nova, total, hold, cancel, price changes, parcel)
+// always come from the rules; so do "more / less" changes ("ಇನ್ನೊಂದು ಕೆಜಿ ಜಾಸ್ತಿ ಮಾಡಿ").
 import { hasWake, parseUtterance, type Action, type ParseResult } from "../lib/parser";
 import { isNumberWord, unitOf } from "../lib/numbers";
 import type { Product } from "../lib/types";
@@ -20,7 +20,7 @@ export interface Understood extends ParseResult {
  */
 export const MODEL_MIN_CONFIDENCE = 0.7;
 
-const ITEM_ACTIONS = new Set<Action["type"]>(["add", "remove", "setQty", "setLastQty"]);
+const ITEM_ACTIONS = new Set<Action["type"]>(["add", "remove", "setQty", "setLastQty", "changeQty"]);
 
 export function understand(text: string, catalog: Product[]): Understood {
   const rules = parseUtterance(text, catalog);
@@ -31,11 +31,16 @@ export function understand(text: string, catalog: Product[]): Understood {
   const decoded = decode(tagged, catalog);
   const model = { tagged, decoded, version: m.manifest.version };
 
-  // Rules keep: price changes, and "ಏಲಕ್ಕಿ" said alone (the wake word, not cardamom).
+  // Rules keep: price changes, "more / less" changes, "parcel beda" (its "beda" removes
+  // nothing), and the wake word said alone.
   const saysAmount = rules.words.some((w) => isNumberWord(w) || unitOf(w));
-  if (rules.actions.some((a) => a.type === "setPrice") || (hasWake(rules.words) && !saysAmount)) {
+  const rulesKeep = rules.actions.some((a) => a.type === "setPrice" || a.type === "changeQty" || (a.type === "parcel" && !a.on));
+  if (rulesKeep || (hasWake(rules.words) && !saysAmount)) {
     return { ...rules, source: "rules", model };
   }
+  // No amount said and the rules found talk ("ಸಕ್ಕರೆ ಬೆಲೆ ಕಮ್ಮಿ ಮಾಡಿ", "ಹಾಲು ಇನ್ನೂ ಬಂದಿಲ್ಲ"):
+  // a name alone is not an order, whatever the model thinks.
+  if (rules.ignored && !saysAmount && decoded.actions.length) return { ...rules, source: "rules", model };
   const sure = decoded.confidence >= MODEL_MIN_CONFIDENCE && decoded.unknownItems.length === 0;
   const changesBill = decoded.actions.length > 0 || decoded.talk;
   if (!sure || !changesBill) return { ...rules, source: "rules", model };

@@ -4,11 +4,17 @@
 //   "ondu cothas coffee"                  → add Coffee, ask 250 g or 500 g
 //   "sakkare tegi" / "cancel"             → remove sugar / remove last line
 //   "sakkare bele nalavattaidu maadi"     → set sugar price to ₹45
-//   "Lekka, bill shuru" / "bill mugisi"   → start / end the billing session
+//   "Hey Nova" · "bill shuru" / "bill mugisi" → start / end the billing session
+//   "ಎರಡು ಮಸಾಲೆ ದೋಸೆ ಒಂದು ಕಾಫಿ ಪಾರ್ಸೆಲ್"   → add both, parcel on (hotels)
+//   "ಹಾಫ್ ಮೀಲ್ಸ್" / "ಎರಡು ಫುಲ್ ಮೀಲ್ಸ್"       → the half / full plate
+//   "ಅದೇ ಅಕ್ಕಿ ಇನ್ನೊಂದು ಕೆಜಿ ಜಾಸ್ತಿ ಮಾಡಿ"     → rice one kg MORE (a change, not a new amount)
 // Anything that is not about billing (talk with customers) is ignored.
-import { clean, keyWords, similarity } from "./kannada";
-import { isNumberWord, readNumber, unitOf, type UnitWord } from "./numbers";
-import type { Product, Variant } from "./types";
+import { clean, keyWords, looseForm, looseKey, similarity } from "./kannada";
+import { isFullWord, isHalfWord, isNumberWord, readNumber, unitOf, type UnitWord } from "./numbers";
+import type { BillLine, Product, Variant } from "./types";
+
+/** The bill line a hotel's parcel charge is kept on (PARCEL_ID in parcel.ts): never an item to match or change. */
+export const PARCEL_PRODUCT_ID = "parcel-charge";
 
 export interface ParsedItem {
   product: Product;
@@ -21,6 +27,8 @@ export interface ParsedItem {
   needsVariant: boolean;
   /** sound-key text of the words that matched the product (for learning) */
   heard: string;
+  /** the name was a near miss ("ಮೊಟ್ಟಿ" for ಮೊಟ್ಟೆ): a guess for the shopkeeper to confirm */
+  fuzzy?: boolean;
 }
 
 export type Action =
@@ -34,7 +42,15 @@ export type Action =
   | { type: "setQty"; item: ParsedItem }
   /** "ಬೇಡ, ಅರ್ಧ kg ಸಾಕು" — a new amount for the last line, no item named */
   | { type: "setLastQty"; atoms: Atom[] }
-  | { type: "setPrice"; product: Product; variant?: Variant; price: number };
+  | { type: "setPrice"; product: Product; variant?: Variant; price: number }
+  /**
+   * "ಅದೇ ಅಕ್ಕಿ ಇನ್ನೊಂದು ಕೆಜಿ ಜಾಸ್ತಿ ಮಾಡಿ" (+1 kg) · "ಸಕ್ಕರೆ ಅರ್ಧ ಕೆಜಿ ಕಮ್ಮಿ ಮಾಡಿ" (−½ kg):
+   * a change by an amount. No product: the last line ("ಇನ್ನೊಂದು ಕೆಜಿ ಜಾಸ್ತಿ ಮಾಡಿ").
+   * resolveChanges() turns it into add / setQty / remove against the open bill.
+   */
+  | { type: "changeQty"; product?: Product; atoms: Atom[]; sign: 1 | -1; heard: string; sure: boolean }
+  /** Hotels: "ಪಾರ್ಸೆಲ್" / "ಕಟ್ಟಿ ಕೊಡಿ" (on) · "ಇಲ್ಲೇ ತಿಂತಾರೆ" / "parcel beda" (off). See parcel.ts */
+  | { type: "parcel"; on: boolean };
 
 export interface ParseResult {
   actions: Action[];
@@ -46,22 +62,24 @@ export interface ParseResult {
 const k = (w: string) => keyWords(w).join("");
 const set = (...ws: string[]) => new Set(ws.map(k));
 
-// "Hey Lekka" — the recogniser may spell it several ways
-export const WAKE = set("lekka", "ಲೆಕ್ಕ", "leka", "lekha", "ಲೇಖ", "ಲೆಕ", "lakka", "ಲಕ್ಕ", "ಲೆಕ್ಕಾ", "ಲೇಖಾ", "lekke", "ಲೆಕ್ಕೆ");
-// The Kannada recogniser often glues "Hey Lekka" into one word ("ಹೇಲೆಕ್ಕ", "ಹೈಲೆಕ್ಕ")
-// or bends the vowels ("ಏ ಲಕ್ಕ"). Accept those shapes, but only at the start of a
-// sentence, so ordinary talk that happens to contain them doesn't open a bill.
-// Heard on a real phone: "ಯಲಕ್ಕ" (yalaka), "ಏಲಕ್ಕಿ" (elaki). Pattern = optional
-// "hey"-like start (he / hai / hi / e / ya / ye) + l + a|e + k + a|e|i.
-const WAKE_SHAPE = /^(h?e[iy]?|h?ai|hi|a[iy]|y[aei][iy]?)?l[ae]k[aei]?$/;
+// The wake phrase is "Hey Nova": short, easy for anyone to say, and not a word
+// customers use at the counter. The recogniser writes it "nova", "ನೋವಾ", "ನೋವ", "ನೊವಾ".
+export const WAKE = set("nova", "ನೋವಾ", "ನೋವ", "ನೊವಾ", "ನೊವ");
+// The Kannada recogniser often glues it into one word ("ಹೇನೋವಾ", "heynova").
+// Pattern = optional "hey"-like start (he / hai / hi / e / ya / ye) + nova / nowa.
+const WAKE_SHAPE = /^(h?e[iy]?|h?ai|hi|a[iy]|y[aei][iy]?)?no[vw]+a$/;
+// After "hey" a near miss also counts: "ಹೇ ನೋವು", "hey noah". Said without "hey", "ನೋವು"
+// is the Kannada word for pain, so it doesn't.
+const HEY = new Set(["he", "hey", "hai", "hi", "e", "ey", "helo", "hello", "halo"].map(k));
+const NEAR_NOVA = /^no[vwh]?[aou]h?$/;
 
-/** Positions of words that sound like "Hey Lekka" near the start of the sentence. */
+/** Positions of words that sound like "Hey Nova" (the shapes only near the start of the sentence). */
 export function wakeSpots(words: string[]): number[] {
   const spots = words.flatMap((w, i) => (WAKE.has(w) ? [i] : []));
   words.slice(0, 3).forEach((w, i) => {
     if (WAKE_SHAPE.test(w) && !spots.includes(i)) spots.push(i);
   });
-  if (words.length >= 2 && WAKE_SHAPE.test(words[0] + words[1])) spots.push(0, 1);
+  if (words.length >= 2 && HEY.has(words[0]) && NEAR_NOVA.test(words[1]) && !spots.includes(1)) spots.push(0, 1);
   return spots;
 }
 export function hasWake(words: string[]): boolean {
@@ -77,6 +95,8 @@ const CANCEL = set("cancel", "ಕ್ಯಾನ್ಸಲ್", "kyansal", "undo");
 const REMOVE = set(
   "tegi", "ತೆಗಿ", "tegiri", "tegeyiri", "ತೆಗೆಯಿರಿ", "tegdu", "tegedu", "ತೆಗೆದು", "beda", "ಬೇಡ", "bedi", "ಬೇಡಿ", "remove", "delete",
   "byaada", "byada", "ಬ್ಯಾಡ", "ಬ್ಯಾಡಾ", "bekagilla", "ಬೇಕಾಗಿಲ್ಲ", "olle", "ಒಲ್ಲೆ", "nako", "nakko", "ನಕೋ", "hatao", "ಹಟಾವೋ",
+  // said in one breath: "ತೆಗೆದುಬಿಡು", "ತೆಗಿಬಿಡು", "ತೆಗೆದುಹಾಕಿ"
+  "tegedubidu", "ತೆಗೆದುಬಿಡು", "tegdubidu", "ತೆಗ್ದುಬಿಡು", "tegibidu", "ತೆಗಿಬಿಡು", "tegeduhaaki", "ತೆಗೆದುಹಾಕಿ", "tegedbidi", "ತೆಗೆದ್ಬಿಡಿ",
 );
 /** "not that": "mooru kg alla, eradu kg" — the amount after "alla" counts */
 const ALLA = set("alla", "ಅಲ್ಲ", "illa", "ಇಲ್ಲ", "nahi", "ನಹೀ");
@@ -92,11 +112,94 @@ export const FILLER = set(
   "sir", "ಸರ್", "madam", "ಮೇಡಂ", "guru", "ಗುರು", "bhai", "boss", "dena", "dedo", "chahiye",
   "matte", "ಮತ್ತೆ", "mattu", "ಮತ್ತು", "and", "aur", "also", "kooda", "ಕೂಡ", "inn", "innond", "ಇನ್ನೊಂದು",
   "ashte", "ಅಷ್ಟೇ", "saaku", "ಸಾಕು", "sari", "ಸರಿ", "ok", "okay", "hey", "ಹೇ", "nanna", "ನನ್ನ", "nange", "ನಂಗೆ", "nanage", "ನನಗೆ",
+  // casual "give / put" the way people talk at the counter: "ಕೊಡಪ್ಪ", "ಹಾಕ್ಬಿಡು", "ಕೊಡೋ", "ತಗೊಂಡು ಬಾ"
+  "ಕೊಡಪ್ಪ", "ಕೊಡಮ್ಮ", "kodo", "ಕೊಡೋ", "kodbidu", "ಕೊಡ್ಬಿಡು", "kodbidi", "ಕೊಡ್ಬಿಡಿ", "kodsi", "ಕೊಡ್ಸಿ", "haaku", "ಹಾಕು", "haako", "ಹಾಕೋ",
+  "haakbidu", "ಹಾಕ್ಬಿಡು", "haakbidi", "ಹಾಕ್ಬಿಡಿ", "ಹಾಕಪ್ಪ", "tagondu", "ತಗೊಂಡು", "tagond", "ತಗೊಂಡ್", "tandu", "ತಂದು", "kodtira", "ಕೊಡ್ತೀರಾ",
+  // "the same" / "that" ("ಅದೇ ಅಕ್ಕಿ"), "like this" ("ಹಿಂಗೆ ಮಾಡಿ"), "they say" ("ಬೇಡ ಅಂತೆ"), "leave it"
+  "ade", "ಅದೇ", "adhe", "adu", "ಅದು", "adanne", "ಅದನ್ನೇ", "adanna", "ಅದನ್ನ", "adannu", "ಅದನ್ನು", "same", "vahi",
+  "hinge", "ಹಿಂಗೆ", "hige", "ಹೀಗೆ", "heege", "ante", "ಅಂತೆ", "anta", "ಅಂತ", "bidu", "ಬಿಡು", "bidi", "ಬಿಡಿ",
+  // "ಎಲ್ಲಾ ಪಾರ್ಸೆಲ್" (all of it), "ಬೇಗ" (quickly)
+  "ella", "ಎಲ್ಲಾ", "ಎಲ್ಲ", "all", "bega", "ಬೇಗ",
 );
-export const MAADI = set("maadi", "ಮಾಡಿ", "madi", "maadu", "ಮಾಡು", "make");
+/** "more": ಜಾಸ್ತಿ / ಇನ್ನೊಂದು / ಇನ್ನು / more / extra — the amount said is added to what is on the bill */
+export const MORE = set(
+  "jaasti", "jasti", "ಜಾಸ್ತಿ", "jyaasti", "ಜ್ಯಾಸ್ತಿ", "hechchu", "ಹೆಚ್ಚು", "hecchu", "innondu", "ಇನ್ನೊಂದು", "innond", "ಇನ್ನೊಂದ್",
+  "innu", "ಇನ್ನು", "ಇನ್ನೂ", "inn", "mattondu", "ಮತ್ತೊಂದು", "more", "extra", "ಎಕ್ಸ್ಟ್ರಾ", "zyada", "jyada", "ಜ್ಯಾದಾ", "serisi", "ಸೇರಿಸಿ",
+);
+/** "one more" said without an amount: ಇನ್ನೊಂದು = +1 */
+const ONE_MORE = set("innondu", "ಇನ್ನೊಂದು", "innond", "ಇನ್ನೊಂದ್", "mattondu", "ಮತ್ತೊಂದು");
+/** "less": ಕಮ್ಮಿ / ಕಡಿಮೆ / less — the amount said is taken off */
+export const LESS = set("kammi", "ಕಮ್ಮಿ", "kadime", "ಕಡಿಮೆ", "kadme", "ಕಡ್ಮೆ", "less", "kam", "ಕಮ್");
+export const MAADI = set(
+  "maadi", "ಮಾಡಿ", "madi", "maadu", "ಮಾಡು", "make", "maado", "ಮಾಡೋ", "maadri", "ಮಾಡ್ರಿ", "maadbidu", "ಮಾಡ್ಬಿಡು", "maadbidi", "ಮಾಡ್ಬಿಡಿ",
+);
 export const PRICE = set("bele", "ಬೆಲೆ", "rate", "ರೇಟ್", "price", "dara", "ದರ");
 
+/** Command and amount words for the recogniser's biasing list (Android 13+), as people say them. */
+export const COMMAND_HINTS = [
+  "ಹೇ ನೋವಾ", "Hey Nova", "ನೋವಾ ಸ್ಟಾಪ್", "Nova stop", "ಬಿಲ್ ಮುಗಿಸಿ", "ಟೋಟಲ್", "ಕ್ಯಾನ್ಸಲ್", "ಹೋಲ್ಡ್", "ಬೇಡ", "ತೆಗಿ", "ಮಾಡಿ",
+  "ಬೆಲೆ", "ಕೆಜಿ", "ಅರ್ಧ", "ಕಾಲು", "ಮುಕ್ಕಾಲು", "ಒಂದೂವರೆ", "ಗ್ರಾಂ", "ಲೀಟರ್", "ಪ್ಯಾಕೆಟ್", "ರೂಪಾಯಿ", "ಕ್ಯಾಶ್", "ಯುಪಿಐ", "ಖಾತೆಗೆ",
+  "ಜಾಸ್ತಿ", "ಕಮ್ಮಿ", "ಇನ್ನೊಂದು", "ಪ್ಲೇಟ್", "ಹಾಫ್", "ಫುಲ್", "ಪಾರ್ಸೆಲ್",
+];
+
+// ── parcel (hotels) ──
+// "ಪಾರ್ಸೆಲ್" · "parcel maadi" · "ಕಟ್ಟಿ ಕೊಡಿ" · "take away" · "packing" → parcel on;
+// "ಇಲ್ಲೇ ತಿಂತಾರೆ" · "eat here" · "dine in" · "parcel beda" → off.
+const PARCEL = set(
+  "parcel", "parsel", "parsal", "ಪಾರ್ಸೆಲ್", "ಪಾರ್ಸಲ್", "ಪಾರ್ಸೆಲ್ಲು", "ಪಾರ್ಸಲ್ಲು", "parcelu", "parsalu", "ಪಾರ್ಸೆಲ", "takeaway", "ಟೇಕ್ಅವೇ",
+  "packing", "ಪ್ಯಾಕಿಂಗ್", "kattikodi", "ಕಟ್ಟಿಕೊಡಿ", "kattkodi", "ಕಟ್ಕೊಡಿ", "ಕಟ್ಟ್ಕೊಡಿ", "kattbidi", "ಕಟ್ಬಿಡಿ",
+);
+/** "ಕಟ್ಟಿ" / "ಕಟ್ಟು" (wrap) mean parcel only before a give word: "ಕಟ್ಟಿ ಕೊಡಿ". ("ಒಂದು ಕಟ್ಟು ಕೊತ್ತಂಬರಿ" is a bunch.) */
+const WRAP = set("katti", "ಕಟ್ಟಿ", "kattu", "ಕಟ್ಟು", "kattri", "ಕಟ್ರಿ");
+const HERE = set("ille", "ಇಲ್ಲೇ", "illi", "ಇಲ್ಲಿ", "illey", "here", "ಇಲ್ಲೆ");
+const EAT = /^(tin|tinn|tint|tinu|eat|kaa|khaa)/;
+const DINE = set("dine", "ಡೈನ್", "dining", "ಡೈನಿಂಗ್", "dinein");
+
+/**
+ * Parcel words in a sentence: on / off and which words they are (so they are not read
+ * as items, amounts or "remove": "parcel beda" turns parcel off, it removes nothing).
+ */
+export function parcelCommand(words: string[]): { on?: boolean; taken: boolean[] } {
+  const taken = words.map(() => false);
+  let on: boolean | undefined;
+  const give = (w: string | undefined) => w !== undefined && (FILLER.has(w) || MAADI.has(w));
+  words.forEach((w, i) => {
+    let hit = PARCEL.has(w) || (w === k("take") && words[i + 1] === k("away"));
+    if (WRAP.has(w) && (give(words[i + 1]) || words.length === 1)) hit = true;
+    if (!hit) return;
+    taken[i] = true;
+    if (w === k("take")) taken[i + 1] = true;
+    on = on ?? true;
+    // "parcel beda" / "parcel alla" / "ಪಾರ್ಸೆಲ್ ಅಣ್ಣ ಬೇಡ": off (the "no" goes with the parcel, not an item)
+    const no = (x: string | undefined) => x !== undefined && (REMOVE.has(x) || ALLA.has(x) || CANCEL.has(x));
+    const j = no(words[i + 1]) ? i + 1 : words[i + 1] !== undefined && FILLER.has(words[i + 1]) && no(words[i + 2]) ? i + 2 : -1;
+    if (j > 0) {
+      for (let x = i + 1; x <= j; x++) taken[x] = true;
+      on = false;
+    }
+    // "parcel maadi" / "ಕಟ್ಟಿ ಕೊಡಿ": the give word goes with the parcel
+    if (give(words[i + 1]) && !taken[i + 1]) taken[i + 1] = true;
+  });
+  // "ಇಲ್ಲೇ ತಿಂತಾರೆ" (they eat here) · "eat here" · "dine in"
+  words.forEach((w, i) => {
+    const next = words[i + 1];
+    if (HERE.has(w) && next !== undefined && EAT.test(next)) {
+      taken[i] = taken[i + 1] = true;
+      on = false;
+    } else if ((w === k("eat") && next !== undefined && HERE.has(next)) || DINE.has(w)) {
+      taken[i] = true;
+      if (next !== undefined && (HERE.has(next) || next === "in")) taken[i + 1] = true;
+      on = false;
+    }
+  });
+  return { on, taken };
+}
+
 export const COMMAND_WORDS = new Set([...WAKE, ...BILL, ...START, ...END, ...TOTAL, ...HOLD, ...CANCEL, ...REMOVE, ...MAADI, ...PRICE]);
+
+/** Words that are never (part of) an item name unless the name itself has them */
+const notName = (w: string) =>
+  isNumberWord(w) || COMMAND_WORDS.has(w) || Boolean(unitOf(w)) || FILLER.has(w) || MORE.has(w) || LESS.has(w) || isFullWord(w) || PARCEL.has(w);
 
 export interface Match {
   product: Product;
@@ -131,6 +234,7 @@ function withEnding(word: string, name: string): boolean {
 export function findProducts(words: string[], catalog: Product[]): Match[] {
   const candidates: Match[] = [];
   for (const product of catalog) {
+    if (product.id === PARCEL_PRODUCT_ID) continue;
     for (const alias of aliasKeys(product)) {
       const aliasJoined = alias.join("");
       const aliasSet = new Set(alias);
@@ -138,7 +242,7 @@ export function findProducts(words: string[], catalog: Product[]): Match[] {
       for (const len of new Set([alias.length, alias.length + 1, Math.max(1, alias.length - 1)])) {
         for (let i = 0; i + len <= words.length; i++) {
           const win = words.slice(i, i + len);
-          if (win.some((w) => (isNumberWord(w) || COMMAND_WORDS.has(w) || unitOf(w) || FILLER.has(w)) && !aliasSet.has(w))) continue;
+          if (win.some((w) => notName(w) && !aliasSet.has(w))) continue;
           const joined = win.join("");
           let score: number;
           // short names must match exactly ("maga" in chat must not become "maggi")
@@ -165,31 +269,130 @@ export function findProducts(words: string[], catalog: Product[]): Match[] {
   return picked.sort((a, b) => a.start - b.start);
 }
 
+/** A product name the recogniser half-missed, matched by looseKey (always unsure). */
+export const FUZZY_SCORE = 0.84;
+/** the best guess must beat the next product by this much, or it isn't used */
+const FUZZY_MARGIN = 0.1;
+
+const looseCache = new WeakMap<Product, [string, string][]>();
+/** [looseKey, looseForm] of each name of up to 3 words */
+function looseAliases(p: Product): [string, string][] {
+  let a = looseCache.get(p);
+  if (!a) {
+    a = aliasKeys(p)
+      .filter((x) => x.length <= 3)
+      .map((x) => [looseKey(x.join("")), looseForm(x.join(""))] as [string, string])
+      .filter(([k]) => k.length >= 3);
+    looseCache.set(p, a);
+  }
+  return a;
+}
+
+/**
+ * Near-miss item names: "ಮೊಟ್ಟಿ ಆರು" → egg (the recogniser wrote ಮೊಟ್ಟಿ for ಮೊಟ್ಟೆ).
+ * Only for words right next to an amount (so chat isn't turned into items), only
+ * when one product is clearly the closest, and never sure: the line is yellow for
+ * the shopkeeper to confirm. Once confirmed or corrected, the heard word becomes
+ * an alias (billing.learnAlias), so next time it is an exact match.
+ */
+export function fuzzyProducts(words: string[], catalog: Product[], taken: boolean[]): Match[] {
+  const isAmount = (w: string | undefined) => w !== undefined && (isNumberWord(w) || Boolean(unitOf(w)));
+  const blocked = (w: string, i: number) => taken[i] || notName(w) || ALLA.has(w);
+  const out: Match[] = [];
+  for (let i = 0; i < words.length; i++) {
+    for (const len of [2, 1]) {
+      if (i + len > words.length) continue;
+      const win = words.slice(i, i + len);
+      if (win.some((w, j) => blocked(w, i + j))) continue;
+      if (!isAmount(words[i - 1]) && !isAmount(words[i + len])) continue;
+      const joined = win.join("");
+      const k = looseKey(joined);
+      const f = looseForm(joined);
+      if (k.length < 3) continue;
+      // per product: s = how close the stem is, t = how close with the last vowel (tie-break)
+      const best: { p: Product; s: number; t: number }[] = [];
+      for (const p of catalog) {
+        if (p.id === PARCEL_PRODUCT_ID) continue;
+        let s = 0;
+        let t = 0;
+        for (const [ak, af] of looseAliases(p)) {
+          const v = ak === k ? FUZZY_SCORE : k.length >= 5 && ak.length >= 5 ? similarity(ak, k) * FUZZY_SCORE : 0;
+          const tv = similarity(af, f);
+          if (v > s || (v === s && v > 0 && tv > t)) {
+            s = v;
+            t = tv;
+          }
+        }
+        if (s > 0) best.push({ p, s, t });
+      }
+      best.sort((a, b) => b.s - a.s || b.t - a.t);
+      const [top, next] = best;
+      if (!top || top.s < 0.72) continue;
+      if (next && top.s - next.s < FUZZY_MARGIN && top.t - next.t < 0.2) continue; // two items equally close: don't guess
+      out.push({ product: top.p, start: i, len, score: top.s });
+      for (let j = i; j < i + len; j++) taken[j] = true;
+      break;
+    }
+  }
+  return out;
+}
+
 export interface Atom {
   value: number;
   unit?: UnitWord;
   /** a unit heard without its number ("… gram ragi"): the amount is unknown */
   guess?: boolean;
+  /** a hotel portion: "ಹಾಫ್" / "ಅರ್ಧ" (half) or "ಫುಲ್" (full) was said with this amount */
+  portion?: "half" | "full";
 }
 
 export function readAtoms(words: string[]): Atom[] {
   const atoms: Atom[] = [];
+  let end = -1; // where the last atom ended
   for (let i = 0; i < words.length; ) {
     const n = readNumber(words, i);
     if (n) {
       const u = words[i + n.len] !== undefined ? unitOf(words[i + n.len]) : undefined;
-      atoms.push({ value: n.value, unit: u });
+      // "ಹಾಫ್ ಮೀಲ್ಸ್", "ಎರಡು ಹಾಫ್", "ಅರ್ಧ ಪ್ಲೇಟ್": ends in a "half" word
+      const half = isHalfWord(words[i + n.len - 1]);
+      atoms.push(half ? { value: n.value, unit: u, portion: "half" } : { value: n.value, unit: u });
       i += n.len + (u ? 1 : 0);
+      end = i;
+      continue;
+    }
+    // "ಎರಡು ಫುಲ್ ಮೀಲ್ಸ್" (2 full), "ಫುಲ್ ಮೀಲ್ಸ್" (1 full)
+    if (isFullWord(words[i])) {
+      const prev = atoms[atoms.length - 1];
+      if (prev && end === i && !prev.portion && (!prev.unit || prev.unit === "piece")) prev.portion = "full";
+      else atoms.push({ value: 1, portion: "full" });
+      i++;
+      end = i;
       continue;
     }
     const u = unitOf(words[i]);
     // "kg sakkare" = 1 kg, "packet haalu" = 1 packet. But "gram" or "rupayi" alone
     // means the number was missed: never guess 1 gram / ₹1 silently.
-    if (u) atoms.push(u === "g" || u === "ml" || u === "rs" ? { value: 1, unit: u, guess: true } : { value: 1, unit: u });
+    if (u) {
+      atoms.push(u === "g" || u === "ml" || u === "rs" ? { value: 1, unit: u, guess: true } : { value: 1, unit: u });
+      end = i + 1;
+    }
     i++;
   }
   return atoms;
 }
+
+const HALF_LABEL = /\bhalf\b|ಹಾಫ್|ಅರ್ಧ/i;
+const FULL_LABEL = /\bfull\b|ಫುಲ್|ಪೂರ್ತಿ/i;
+/** A dish sold as half and full plates (variant labels "half" / "full"). */
+export function portionVariants(p: Product): { half?: Variant; full?: Variant } | null {
+  const vs = p.variants ?? [];
+  const half = vs.find((v) => HALF_LABEL.test(v.label));
+  const full = vs.find((v) => FULL_LABEL.test(v.label));
+  return half || full ? { half, full } : null;
+}
+
+/** The atoms pick a pack or plate (a size, a price, half/full), not just a count. */
+export const saysVariant = (atoms: Atom[]) => atoms.some((a) => a.portion || a.unit === "g" || a.unit === "ml" || a.unit === "kg" || a.unit === "l" || a.unit === "rs");
 
 const round = (n: number, d = 3) => Math.round(n * 10 ** d) / 10 ** d;
 
@@ -200,8 +403,14 @@ export function buildItem(product: Product, heardAtoms: Atom[], heard: string, s
   if (product.type === "loose") {
     const price = product.price ?? 0;
     const money = atoms.find((a) => a.unit === "rs");
+    // "ಹತ್ತು ರೂಪಾಯಿ ಕೊತ್ತಂಬರಿ" is always ₹10 worth, never 10 kg
     if (money && price > 0) {
       return { product, qty: round(money.value / price), byAmount: true, sure, needsVariant: false, heard };
+    }
+    if (money) {
+      // No price yet (a new shop sets its own): the line keeps the rupees in qty
+      // (byAmount, rate 0) until the price is typed; then qty = rupees / price. Yellow.
+      return { product, qty: money.value, byAmount: true, sure: false, needsVariant: false, heard };
     }
     const measured = atoms.find((a) => a.unit && a.unit !== "rs");
     let qty = 1;
@@ -214,6 +423,19 @@ export function buildItem(product: Product, heardAtoms: Atom[], heard: string, s
   let variant: Variant | undefined;
   let qty = 1;
   let packsFromSize: number | undefined;
+
+  // Hotel dishes with half and full plates: "ಹಾಫ್ ಮೀಲ್ಸ್", "ಎರಡು ಹಾಫ್ ಬಿರಿಯಾನಿ", "ಅರ್ಧ ಪ್ಲೇಟ್ ಫ್ರೈಡ್ ರೈಸ್", "ಫುಲ್ ಮೀಲ್ಸ್"
+  const portions = portionVariants(product);
+  const portion = portions && atoms.find((a) => a.portion);
+  const portionVariant = portion && (portion.portion === "half" ? portions.half : portions.full);
+  if (portion && portionVariant) {
+    // "ಎರಡು ಹಾಫ್" reads as 2½: two half plates. "ಹಾಫ್" / "ಒಂದು ಹಾಫ್" alone: one.
+    let n = portion.portion === "half" ? (portion.value <= 0.5 ? 1 : Math.floor(portion.value)) : portion.value;
+    // "ಎರಡು ಪ್ಲೇಟ್ ಹಾಫ್ ಬಿರಿಯಾನಿ": the count is said apart from the portion
+    const count = atoms.find((a) => a !== portion && !a.portion && (!a.unit || a.unit === "piece" || a.unit === "packet"));
+    if (count && n === 1) n = count.value;
+    return { product, variant: portionVariant, qty: round(n, 2), byAmount: false, sure, needsVariant: false, heard };
+  }
 
   const sizeAtom = atoms.find((a) => a.unit === "g" || a.unit === "ml" || a.unit === "kg" || a.unit === "l");
   if (sizeAtom) {
@@ -243,34 +465,80 @@ export function buildItem(product: Product, heardAtoms: Atom[], heard: string, s
   if (!variant) {
     if (variants.length === 1) variant = variants[0];
     else if (product.defaultVariantId && !sizeAtom) variant = variants.find((v) => v.id === product.defaultVariantId);
+    // a dish with half and full plates, said without either: "ಎರಡು ಮೀಲ್ಸ್" is two full meals
+    else if (portions?.full && !sizeAtom && !money) variant = portions.full;
     else needsVariant = true;
   }
   return { product, variant, qty: round(qty, 2), byAmount: false, sure: sure && !needsVariant, needsVariant, heard };
 }
 
+/** A number, unit or "full": an amount was said */
+const isAmountWord = (w: string) => isNumberWord(w) || Boolean(unitOf(w)) || isFullWord(w);
+/** Words that are fine around a billing phrase: give, please, brother, the same, amounts, commands */
+const isKnownWord = (w: string) => isAmountWord(w) || FILLER.has(w) || COMMAND_WORDS.has(w) || MORE.has(w) || LESS.has(w);
+
+/** +1 for "more" (ಜಾಸ್ತಿ, ಇನ್ನೊಂದು), −1 for "less" (ಕಮ್ಮಿ, ಕಡಿಮೆ), 0 for neither or both */
+export function relativeSign(words: string[]): 0 | 1 | -1 {
+  const more = words.some((w) => MORE.has(w));
+  const less = words.some((w) => LESS.has(w));
+  return more === less ? 0 : more ? 1 : -1;
+}
+
 export function parseUtterance(text: string, catalog: Product[]): ParseResult {
-  const words = keyWords(text);
+  const all = keyWords(text);
+  // Hotels: "… ಪಾರ್ಸೆಲ್", "ಇಲ್ಲೇ ತಿಂತಾರೆ". The parcel words are taken out before reading
+  // the rest, so "parcel beda" doesn't remove an item and "parcel maadi" isn't a change.
+  const parcel = parcelCommand(all);
+  const words = all.filter((_, i) => !parcel.taken[i]);
+  const r = parseWords(words, catalog);
+  if (parcel.on === undefined) return { ...r, words: all };
+  // a parcel word in talk ("ಪಾರ್ಸೆಲ್ ರೆಡಿನಾ?") is not an order
+  if (r.ignored && words.some((w) => !isKnownWord(w))) return { ...r, words: all };
+  const actions: Action[] = [...r.actions];
+  const endAt = actions.findIndex((a) => a.type === "end");
+  actions.splice(endAt < 0 ? actions.length : endAt, 0, { type: "parcel", on: parcel.on });
+  return { actions, ignored: false, words: all };
+}
+
+function parseWords(words: string[], catalog: Product[]): ParseResult {
   const has = (s: Set<string>) => words.some((w) => s.has(w));
   const actions: Action[] = [];
 
   let matches = findProducts(words, catalog);
-  // "ಏಲಕ್ಕಿ" is both cardamom and how the phone hears "Hey Lekka". Said alone
-  // (no quantity anywhere) it is the wake word; "ನೂರು ಗ್ರಾಂ ಏಲಕ್ಕಿ" stays cardamom.
+  // A wake word said with no quantity anywhere is never an item name.
   const spots = wakeSpots(words);
-  const hasQty = words.some((w) => isNumberWord(w) || unitOf(w));
+  const hasQty = words.some(isAmountWord);
   if (spots.length && !hasQty) {
     matches = matches.filter((m) => !spots.some((i) => i >= m.start && i < m.start + m.len));
   }
   const used = new Array(words.length).fill(false);
   for (const m of matches) for (let j = m.start; j < m.start + m.len; j++) used[j] = true;
+  // a half-heard item name next to an amount ("ಮೊಟ್ಟಿ ಆರು"): a yellow guess
+  const fuzzy = hasQty ? fuzzyProducts(words, catalog, used) : [];
+  if (fuzzy.length) matches = [...matches, ...fuzzy].sort((a, b) => a.start - b.start);
   const free = words.filter((_, i) => !used[i]);
   const freeHas = (s: Set<string>) => free.some((w) => s.has(w));
+  // Only billing words besides the items ("ಅದೇ ಅಕ್ಕಿ ಇನ್ನೊಂದು ಕೆಜಿ ಜಾಸ್ತಿ ಮಾಡಿ"), nothing else
+  // ("ಒಂದು ಕಾಫಿ ಸಕ್ಕರೆ ಕಮ್ಮಿ" — less sugar IN the coffee — is not a change).
+  const onlyBilling = words.every((w, i) => used[i] || spots.includes(i) || isKnownWord(w));
+  // "more" / "less" ("ಜಾಸ್ತಿ", "ಕಮ್ಮಿ"), but not about the price ("ಬೆಲೆ ಕಮ್ಮಿ ಮಾಡಿ")
+  const sign = freeHas(PRICE) ? 0 : relativeSign(free);
+  const heardOf = (m: Match) => words.slice(m.start, m.start + m.len).join(" ");
 
   const wantsStart = spots.length > 0 || (has(BILL) && has(START));
   const wantsEnd = (has(BILL) && has(END)) || has(TOTAL);
   if (wantsStart) actions.push({ type: "start" });
 
   if (matches.length === 0) {
+    // "ಇನ್ನೊಂದು ಕೆಜಿ ಜಾಸ್ತಿ ಮಾಡಿ", "ಅದೇ ಇನ್ನೊಂದು ಕೊಡಿ", "ಅರ್ಧ ಕೆಜಿ ಕಮ್ಮಿ ಮಾಡಿ": the last line
+    // (never rupees alone: "ಇನ್ನು ಹತ್ತು ರೂಪಾಯಿ ಕೊಡಿ" is about paying)
+    const atoms = readAtoms(free);
+    const realAmount = atoms.some((a) => !a.guess && a.unit !== "rs");
+    if (sign && onlyBilling && !has(REMOVE) && (realAmount || (sign > 0 && !atoms.length && freeHas(ONE_MORE)))) {
+      actions.push({ type: "changeQty", atoms, sign, heard: "", sure: true });
+      if (wantsEnd) actions.push({ type: "end" });
+      return { actions, ignored: false, words };
+    }
     if (has(HOLD)) actions.push({ type: "hold" });
     else if (has(CANCEL)) actions.push({ type: has(BILL) ? "clear" : "undo" });
     if (wantsEnd) actions.push({ type: "end" });
@@ -284,11 +552,28 @@ export function parseUtterance(text: string, catalog: Product[]): ParseResult {
     return { actions, ignored: false, words };
   }
 
+  // More or less of one item: "ಅದೇ ಅಕ್ಕಿ ಇನ್ನೊಂದು ಕೆಜಿ ಜಾಸ್ತಿ ಮಾಡಿ" (+1 kg), "ಸಕ್ಕರೆ ಅರ್ಧ ಕೆಜಿ ಕಮ್ಮಿ ಮಾಡಿ" (−½ kg),
+  // "ಹಾಲು ಇನ್ನೊಂದು ಹಾಕು" (+1 packet), "ಇನ್ನೊಂದು ಕಾಫಿ" (+1 cup)
+  if (sign && matches.length === 1) {
+    const m = matches[0];
+    const atoms = readAtoms(free);
+    if (!onlyBilling && !hasQty) return { actions, ignored: actions.length === 0, words }; // talk ("ಬೆಲೆ ಜಾಸ್ತಿ ಆಗಿದೆ")
+    if (onlyBilling && (atoms.length || sign > 0)) {
+      // "ಅಕ್ಕಿ ಜಾಸ್ತಿ ಹಾಕಿ" with no amount: one more of what is sold (1 kg, 1 plate); yellow for loose items
+      const sure = m.score >= 0.88 && !fuzzy.includes(m) && (atoms.length > 0 || m.product.type === "packed");
+      actions.push({ type: "changeQty", product: m.product, atoms, sign, heard: heardOf(m), sure });
+      if (has(HOLD)) actions.push({ type: "hold" });
+      if (wantsEnd) actions.push({ type: "end" });
+      return { actions, ignored: false, words };
+    }
+    if (onlyBilling) return { actions, ignored: actions.length === 0, words }; // "ಸಕ್ಕರೆ ಕಮ್ಮಿ ಮಾಡಿ": how much less? not said
+  }
+
   // Change price or quantity: "sakkare bele nalavattaidu maadi", "haalu mooru maadi"
   if (matches.length === 1 && freeHas(MAADI)) {
     const m = matches[0];
     const atoms = readAtoms(free);
-    const heard = words.slice(m.start, m.start + m.len).join(" ");
+    const heard = heardOf(m);
     if (freeHas(PRICE)) {
       const num = atoms.find((a) => !a.unit || a.unit === "rs");
       const sized = buildItem(m.product, atoms.filter((a) => a !== num), heard, m.score);
@@ -303,13 +588,13 @@ export function parseUtterance(text: string, catalog: Product[]): ParseResult {
   // words that aren't "give / please / brother" ("ಈರುಳ್ಳಿ ಇದೆಯಾ?",
   // "haalu innu bandilla", "sakkare bele jaasti aagide"). "uppu kodi" still adds.
   const talk = words.some(
-    (w, i) => !used[i] && !spots.includes(i) && !FILLER.has(w) && !COMMAND_WORDS.has(w) && !isNumberWord(w) && !unitOf(w),
+    (w, i) => !used[i] && !spots.includes(i) && !FILLER.has(w) && !COMMAND_WORDS.has(w) && !isAmountWord(w),
   );
   if (!hasQty && talk) return { actions, ignored: actions.length === 0, words };
 
   // Add items. Kannada usually puts quantity first ("eradu kg sakkare"); when no
   // amount comes before the first item ("anna, akki eradu kg"), it comes after.
-  const itemFirst = !words.slice(0, matches[0].start).some((w) => isNumberWord(w) || unitOf(w));
+  const itemFirst = !words.slice(0, matches[0].start).some(isAmountWord);
   matches.forEach((m, idx) => {
     let from: number, to: number;
     if (itemFirst) {
@@ -327,23 +612,93 @@ export function parseUtterance(text: string, catalog: Product[]): ParseResult {
     if (!itemFirst && idx === matches.length - 1 && atoms.length === 0) {
       atoms = readAtoms(words.slice(m.start + m.len)); // "sakkare eradu kg" at the end
     }
-    const heard = words.slice(m.start, m.start + m.len).join(" ");
-    actions.push({ type: "add", item: buildItem(m.product, atoms, heard, m.score) });
+    const heard = heardOf(m);
+    // several items, one of them "more": "ಎರಡು ದೋಸೆ ಇನ್ನೊಂದು ಕಾಫಿ" → coffee +1
+    const segSign = freeHas(PRICE) || !onlyBilling ? 0 : relativeSign(seg);
+    if (segSign && (atoms.length || segSign > 0) && !fuzzy.includes(m)) {
+      actions.push({ type: "changeQty", product: m.product, atoms, sign: segSign, heard, sure: m.score >= 0.88 });
+      return;
+    }
+    const item = buildItem(m.product, atoms, heard, m.score);
+    actions.push({ type: "add", item: fuzzy.includes(m) ? { ...item, sure: false, fuzzy: true } : item });
   });
   if (has(HOLD)) actions.push({ type: "hold" });
   if (wantsEnd) actions.push({ type: "end" });
   return { actions, ignored: false, words };
 }
 
+/**
+ * Turn "more / less" changes into plain bill actions against the lines on the bill
+ * (the parcel charge line is never "the last item"):
+ *   rice 2 kg on the bill + "ಅದೇ ಅಕ್ಕಿ ಇನ್ನೊಂದು ಕೆಜಿ ಜಾಸ್ತಿ ಮಾಡಿ"   → setQty rice 3
+ *   "ಸಕ್ಕರೆ ಅರ್ಧ ಕೆಜಿ ಕಮ್ಮಿ ಮಾಡಿ" on 1 kg                         → setQty sugar 0.5 (to 0 or less: remove)
+ *   "ಇನ್ನೊಂದು ಕಾಫಿ"                                                → add coffee 1 (same cup/plate as the line)
+ *   no such line yet: "more" adds it, "less" does nothing
+ * Also points "ಬೇಡ, ಅರ್ಧ kg ಸಾಕು" (setLastQty) past a parcel line to the last real item.
+ */
+export function resolveChanges(actions: Action[], lines: BillLine[], catalog: Product[]): Action[] {
+  const live = lines.filter((l) => l.productId !== PARCEL_PRODUCT_ID).map((l) => ({ ...l }));
+  const parcelLast = lines.length > 0 && lines[lines.length - 1].productId === PARCEL_PRODUCT_ID;
+  const out: Action[] = [];
+  for (const a of actions) {
+    if (a.type === "setLastQty" && parcelLast) {
+      const line = live[live.length - 1];
+      const p = line && catalog.find((x) => x.id === line.productId);
+      if (!p) continue;
+      const it = buildItem(p, a.atoms, line.heard, 1);
+      const variant = saysVariant(a.atoms) ? it.variant : (p.variants?.find((v) => v.id === line.variantId) ?? it.variant);
+      out.push({ type: "setQty", item: { ...it, variant, needsVariant: false } });
+      continue;
+    }
+    if (a.type !== "changeQty") {
+      out.push(a);
+      continue;
+    }
+    const line = a.product ? [...live].reverse().find((l) => l.productId === a.product!.id) : live[live.length - 1];
+    const product = a.product ?? (line ? catalog.find((p) => p.id === line.productId) : undefined);
+    if (!product) continue;
+    const built = buildItem(product, a.atoms, a.heard || line?.heard || "", a.sure ? 1 : 0.8);
+    // the same pack or plate as on the bill, unless another one was said ("ಇನ್ನೊಂದು ಹಾಫ್")
+    const lineVariant = line && !saysVariant(a.atoms) ? product.variants?.find((v) => v.id === line.variantId) : undefined;
+    const variant = lineVariant ?? built.variant;
+    const needsVariant = product.type === "packed" && !variant;
+    const item: ParsedItem = { ...built, variant, needsVariant, sure: a.sure && !needsVariant && (built.sure || (built.needsVariant && Boolean(lineVariant))) };
+    if (!line) {
+      if (a.sign > 0) out.push({ type: "add", item });
+      continue;
+    }
+    if (product.type === "packed" && a.sign > 0) {
+      out.push({ type: "add", item }); // the same plate/pack again adds up on its line
+      if (variant?.id === line.variantId) line.qty = round(line.qty + built.qty, 2);
+      continue;
+    }
+    if (line.byAmount && !(line.rate > 0)) {
+      // rupees on an item with no price yet (qty holds rupees until it is priced):
+      // more rupees go on as their own line, so nothing is mixed up
+      if (a.sign > 0 && built.byAmount) out.push({ type: "add", item });
+      continue;
+    }
+    const next = round(line.qty + a.sign * built.qty);
+    if (next <= 0.0005) {
+      out.push({ type: "remove", product });
+      live.splice(live.indexOf(line), 1);
+      continue;
+    }
+    out.push({ type: "setQty", item: { ...item, qty: next, byAmount: false } });
+    line.qty = next;
+  }
+  return out;
+}
+
 const STOP = set("stop", "ಸ್ಟಾಪ್", "nillisu", "ನಿಲ್ಲಿಸು", "nillisi", "ನಿಲ್ಲಿಸಿ", "off", "ಆಫ್", "band", "ಬಂದ್", "sako", "ಸಾಕು", "saaku");
 const MIC = set("mic", "ಮೈಕ್", "maik", "listening", "kelu", "ಕೇಳು");
 // Said entirely on its own, these also pause the mic: the phone often misses
-// "Lekka" and hears only "stop". ("saaku" alone is left out on purpose:
+// "Nova" and hears only "stop". ("saaku" alone is left out on purpose:
 // customers say "saaku" — "that's enough" — all day.)
 const BARE_STOP = set("stop", "ಸ್ಟಾಪ್", "nillisu", "ನಿಲ್ಲಿಸು", "nillisi", "ನಿಲ್ಲಿಸಿ");
 
 /**
- * Stop word: "Lekka stop" · "Lekka nillisu" · "mic off" · "Hey Lekka saaku",
+ * Stop word: "Nova stop" · "Nova nillisu" · "mic off" · "Hey Nova saaku",
  * or just "stop" / "nillisu" as the whole phrase. In a longer sentence a stop
  * word needs the wake word (or "mic"), so "bus stop alli" doesn't pause it.
  */

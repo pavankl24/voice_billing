@@ -2,18 +2,22 @@
 // and goes to the page that is open: billing, payment, or the Items page.
 import { useSyncExternalStore } from "react";
 import {
-  addHeard, applyActions, billTotal, findProduct, lineNeedingSize, startSession, updateLine, variantFromSpeech, type Feedback,
+  addHeard, applyActions, billTotal, findProduct, learnAlias, lineNeedingSize, removeLine, startSession, updateLine, variantFromSpeech, type Feedback,
 } from "./billing";
+import { billKeys, canCommitEarly, reconcile, undoEarly } from "./earlyCommit";
 import { parseItemsCommand, type ItemsCommand } from "./itemsVoice";
 import { keyWords } from "./kannada";
 import { isNumberWord, unitOf } from "./numbers";
 import { Dialogue } from "../ml/dialogue";
-import { logSentence, snapshot } from "../ml/learning";
+import { logSentence, setAliasLearner, snapshot } from "../ml/learning";
 import { understand, type Understood } from "../ml/understand";
-import { findProducts, hasWake, isStopCommand, parsePayment, parseUtterance, type ParseResult, type PaymentSpeech } from "./parser";
+import { PARCEL_ID, setParcel } from "./parcel";
+import {
+  COMMAND_HINTS, findProducts, hasWake, isStopCommand, parsePayment, parseUtterance, resolveChanges, type ParseResult, type PaymentSpeech,
+} from "./parser";
 import { beep, speak } from "./sound";
 import { getState } from "./store";
-import type { Product, Variant } from "./types";
+import type { BillLine, Product, Variant } from "./types";
 import { VoiceEngine, type VoiceStatus } from "./voice";
 
 /** bill: billing and payment · items: Items page · add: the + (add item) sheet · off: no mic */
@@ -25,7 +29,7 @@ export interface VoiceState {
   error?: string;
   toast?: Feedback & { id: number };
   pendingPrice?: { product: Product; variant?: Variant; price: number };
-  /** "Lekka stop": still listening, but only for "Hey Lekka" (like Siri) */
+  /** "Nova stop": still listening, but only for "Hey Nova" (like Siri) */
   asleep: boolean;
 }
 
@@ -78,7 +82,8 @@ export function toast(f: Feedback) {
 
 export const engine = new VoiceEngine(
   {
-    onFinal: (alts) => handleSpeech(alts),
+    onFinal: (alts, session) => handleSpeech(alts, session),
+    onStable: (text, session) => actEarly(text, session),
     onInterim: (text) => emit({ interim: text }),
     onStatus: (status, error) => emit({ status, error }),
     // Use words early unless the phrase is clearly unfinished ("eradu kg …", "ondu …").
@@ -91,6 +96,75 @@ export const engine = new VoiceEngine(
   },
   getState().settings.lang,
 );
+
+// A near-miss item name ("ಮೊಟ್ಟಿ" → egg) that the shopkeeper confirmed and billed is
+// remembered as that item's name in this shop (learning.ts calls this on saving).
+setAliasLearner(learnAlias, () => getState().products);
+
+// ── acting before Google confirms the words (earlyCommit.ts) ──
+interface Early {
+  session: number;
+  text: string;
+  keys: string[];
+  /** the bill before and right after the early lines went on */
+  before: BillLine[];
+  after: BillLine[];
+  snap: Map<string, string>;
+}
+let early: Early | null = null;
+
+/** Interim words stopped changing: put a clear, sure item on the bill now. */
+function actEarly(text: string, session: number) {
+  const s = getState();
+  if (context !== "bill" || vs.asleep || s.session.status !== "active") return;
+  if (early && early.session === session) return; // one early commit per phrase; the final reconciles the rest
+  if (lineNeedingSize(s) || isStopCommand(text)) return;
+  const u = understand(text, s.products);
+  if (u.ignored || !canCommitEarly(text, u.actions)) return;
+  const before = s.session.lines;
+  const snap = snapshot(before);
+  const actions = u.actions.filter((a) => a.type !== "start");
+  const res = applyActions(actions);
+  if (!res.added) return;
+  early = { session, text, keys: billKeys(actions), before, after: getState().session.lines, snap };
+  emit({ interim: "" });
+  addHeard(text, "added");
+  engine.pulse(0.9);
+  res.feedback.forEach(toast);
+  if (s.settings.beep) beep("ok");
+}
+
+/** Take back an early commit (the final words said something else). */
+function undoEarlyCommit(e: Early) {
+  for (const step of undoEarly(e.before, e.after, getState().session.lines)) {
+    if ("remove" in step) removeLine(step.remove);
+    else updateLine(step.id, { qty: step.qty });
+  }
+}
+
+// ── words that help the recogniser (Android 13+) ──
+/** The shop's most-billed items first (from saved bills), then the rest, plus command words. */
+export function recogniserHints(): string[] {
+  const s = getState();
+  const count = new Map<string, number>();
+  for (const b of s.bills.slice(-300)) for (const l of b.lines) count.set(l.productId, (count.get(l.productId) ?? 0) + 1);
+  const products = s.products.filter((p) => p.id !== PARCEL_ID).sort((a, b) => (count.get(b.id) ?? 0) - (count.get(a.id) ?? 0));
+  const names: string[] = [];
+  for (const p of products.slice(0, 30)) {
+    if (p.kn) names.push(p.kn);
+    const latin = p.aliases.find((a) => /^[a-z ]+$/i.test(a));
+    if (latin && names.length < 50) names.push(latin);
+  }
+  return [...COMMAND_HINTS, ...names];
+}
+
+function refreshHints() {
+  try {
+    engine.setHints(recogniserHints());
+  } catch {
+    /* store not ready: no hints */
+  }
+}
 
 // When the code is updated while the app is open (development), switch the old
 // engine off so it can't fight the new one for the microphone.
@@ -108,6 +182,7 @@ export function autoListen() {
   const s = getState().settings;
   if (s.wakeWord && !engine.listening && vs.status !== "error") {
     engine.setLang(s.lang);
+    refreshHints();
     engine.start();
   }
 }
@@ -119,20 +194,23 @@ function score(r: ParseResult): number {
 }
 
 /** Handle one finished phrase (from speech, with alternatives, or typed). */
-export function handleSpeech(alternatives: string[]) {
+export function handleSpeech(alternatives: string[], session?: number) {
   let text = alternatives[0] ?? "";
+  // an early commit belongs to its own recogniser session: only that session's final reconciles it
+  const pre = early && session !== undefined && early.session === session ? early : null;
+  early = null;
   emit({ interim: "" });
   if (!text.trim()) return;
   const s = getState();
   engine.pulse(0.9);
 
-  // "Lekka stop": go to sleep — keep listening, but only for "Hey Lekka".
-  // On the Items page (tap-to-talk) it simply turns the mic off.
+  // "Nova stop": go to sleep — keep listening, but only for "Hey Nova".
+  // In the + sheet (tap-to-talk) it simply turns the mic off.
   if (alternatives.some(isStopCommand)) {
     if (s.settings.beep) beep("end");
-    if (context === "bill") {
+    if (context === "bill" || context === "items") {
       emit({ asleep: true });
-      toast({ kind: "info", text: 'Sleeping · say "Hey Lekka" to wake' });
+      toast({ kind: "info", text: 'Sleeping · say "Hey Nova" to wake' });
     } else {
       stopListening();
       toast({ kind: "info", text: "Mic off · tap the orb to start again" });
@@ -150,7 +228,7 @@ export function handleSpeech(alternatives: string[]) {
     text = woke;
     if (s.session.status !== "idle") {
       if (s.settings.beep) beep("start");
-      // a wake phrase that also carries items ("Hey Lekka, ondu haalu") goes on below
+      // a wake phrase that also carries items ("Hey Nova, ondu haalu") goes on below
       if (parseUtterance(woke, s.products).actions.every((a) => a.type === "start")) return;
     }
   }
@@ -169,8 +247,9 @@ export function handleSpeech(alternatives: string[]) {
         return;
       }
     }
-    toast({ kind: "info", text: `Heard: “${text}”` });
-    return;
+    // Not about items. With a bill open, it may be the next item of that bill
+    // (handled as billing below, where talk is ignored); otherwise it is talk: ignore it.
+    if (s.session.status === "idle") return;
   }
 
   if (s.session.status === "review") {
@@ -218,8 +297,26 @@ export function handleSpeech(alternatives: string[]) {
   // conversation memory: "ಈರುಳ್ಳಿ ಇದೆಯಾ?" … "ಬೇಡ, ಅರ್ಧ kg ಸಾಕು" → the onion
   if (best.actions.some((a) => a.type === "start")) dialogue.reset();
   best = { ...best, actions: dialogue.resolve(best.actions, s.session.lines.map((l) => l.productId)) };
+  // "ಅದೇ ಅಕ್ಕಿ ಇನ್ನೊಂದು ಕೆಜಿ ಜಾಸ್ತಿ ಮಾಡಿ": more / less of what is on the bill → the new quantity.
+  // (Against the bill before an early commit: if the words differ, that commit is taken back.)
+  best = { ...best, actions: resolveChanges(best.actions, pre ? pre.before : s.session.lines, s.products) };
   dialogue.note(bestText, s.products, best.ignored ? [] : best.actions);
-  const before = snapshot(s.session.lines);
+  let before = snapshot(s.session.lines);
+
+  // The early lines of this phrase are already on the bill: reconcile with the final words.
+  if (pre) {
+    const r = reconcile(pre, bestText, best.ignored ? [] : best.actions);
+    before = pre.snap; // the learning record covers the whole phrase
+    if (r.kind === "same") {
+      logSentence({
+        text: bestText, alts: alternatives, before, after: getState().session.lines, ignored: false, source: best.source,
+        modelVersion: best.model?.version, predicted: best.model && { tags: best.model.tagged.tags, talk: best.model.tagged.talk },
+      });
+      return;
+    }
+    if (r.kind === "extend") best = { ...best, actions: r.rest };
+    else undoEarlyCommit(pre); // different words: the final ones count
+  }
   const learn = (ignored: boolean) =>
     logSentence({
       text: bestText,
@@ -245,7 +342,7 @@ export function handleSpeech(alternatives: string[]) {
     best = { ...best, actions: [{ type: "start" }, ...best.actions] };
   } else if (waiting && best.actions.some((a) => a.type === "add")) {
     addHeard(bestText, "waiting");
-    toast({ kind: "warn", text: 'Say "Hey Lekka" first to start a bill' });
+    toast({ kind: "warn", text: 'Say "Hey Nova" first to start a bill' });
     if (s.settings.beep) beep("warn");
     return;
   }
@@ -254,6 +351,14 @@ export function handleSpeech(alternatives: string[]) {
   const anyCheck = best.actions.some((a) => a.type === "add" && !a.item.sure);
   addHeard(bestText, res.added ? (anyCheck ? "check" : "added") : "command");
   res.feedback.forEach(toast);
+  // Hotels: "… ಪಾರ್ಸೆಲ್" / "ಇಲ್ಲೇ ತಿಂತಾರೆ", after the items (a per-plate charge counts them)
+  const parcel = best.actions.find((a) => a.type === "parcel");
+  let parcelDone = false;
+  if (parcel && getState().session.status === "active") {
+    parcelDone = setParcel(parcel.on);
+    if (!parcelDone) toast({ kind: "info", text: "No parcel charge set · add one in Settings" });
+    else toast({ kind: "ok", text: parcel.on ? "Parcel · ಪಾರ್ಸೆಲ್" : "Eating here · ಇಲ್ಲೇ ತಿಂತಾರೆ" });
+  }
   learn(false);
 
   const st = getState().settings;
@@ -263,7 +368,7 @@ export function handleSpeech(alternatives: string[]) {
     if (st.beep) beep("end");
     const total = billTotal(getState().session.lines);
     if (st.speakTotal) speak(`ಒಟ್ಟು ${total} ರೂಪಾಯಿ`, `Total ${total} rupees`);
-  } else if (res.added && st.beep) beep(anyCheck ? "warn" : "ok");
+  } else if ((res.added || parcelDone) && st.beep) beep(anyCheck ? "warn" : "ok");
 }
 
 export function clearPendingPrice() {
@@ -283,6 +388,7 @@ export function toggleListening() {
   const s = getState();
   emit({ error: undefined, asleep: false });
   engine.setLang(s.settings.lang);
+  refreshHints();
   if (context === "bill" && !s.settings.wakeWord && s.session.status === "idle") startSession();
   engine.start();
 }
@@ -292,6 +398,7 @@ export function listenNow() {
   if (engine.listening) return;
   emit({ error: undefined, asleep: false });
   engine.setLang(getState().settings.lang);
+  refreshHints();
   engine.start();
 }
 
