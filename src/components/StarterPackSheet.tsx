@@ -10,9 +10,13 @@ import { addPackItemsToShop } from "../lib/shopSetup";
 import { useStore } from "../lib/store";
 import type { Product } from "../lib/types";
 import { toast } from "../lib/voiceController";
+import AddProductSheet from "./AddProductSheet";
 import { CheckDraw } from "./fx";
 import { haptic, RollingNumber, Segmented, Skeleton, SkeletonRow } from "./motion";
 import { Icon, Sheet } from "./ui";
+
+/** "½ inch (6 m) · ¾ inch (6 m) +7": hardware items have many sizes, show the first two */
+const sizesText = (sizes?: string[]) => (sizes && sizes.length > 3 ? `${sizes.slice(0, 2).join(" · ")} +${sizes.length - 2}` : sizes?.join(" · "));
 
 interface Props {
   types: ShopType[];
@@ -40,6 +44,8 @@ export default function StarterPackSheet({ types, replaceStarter = false, onClos
   const [failed, setFailed] = useState(false);
   const [tab, setTab] = useState<ShopType>(ready[0] ?? "grocery");
   const [q, setQ] = useState("");
+  /** an item the shop adds by hand, because it is not in the ready list (the name typed so far) */
+  const [adding, setAdding] = useState<string | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const seeded = useRef(new Set<ShopType>());
   const listRef = useRef<HTMLDivElement>(null);
@@ -197,7 +203,14 @@ export default function StarterPackSheet({ types, replaceStarter = false, onClos
         {items && items.length === 0 && (
           <div className="empty-card"><div>This list is being prepared. Add items one by one from the Items screen for now.</div></div>
         )}
-        {items && q && shown.length === 0 && <div className="empty-card"><div>Nothing matches “{q}”. You can add it from the Items screen.</div></div>}
+        {items && q && shown.length === 0 && (
+          <div className="empty-card stack">
+            <div>“{q}” isn't in the ready list.</div>
+            <button type="button" className="btn primary" onClick={() => setAdding(q)}>
+              <Icon.plus /> Add “{q}” as your own item
+            </button>
+          </div>
+        )}
 
         {groups.map(([cat, list]) => {
           const free = list.filter((c) => !added(c));
@@ -236,7 +249,7 @@ export default function StarterPackSheet({ types, replaceStarter = false, onClos
                         <span className="small muted pi-sub">{c.en}{c.hi && c.hi.toLowerCase() !== c.en.toLowerCase() ? ` · ${c.hi}` : ""}</span>
                       </span>
                       <span className="small muted pi-size">
-                        {isAdded ? <b className="added-tag">Added</b> : c.type === "loose" ? `per ${c.unit ?? "kg"}` : c.countUnit ? `per ${c.countUnit}` : c.sizes?.join(" · ")}
+                        {isAdded ? <b className="added-tag">Added</b> : c.type === "loose" ? `per ${c.unit ?? "kg"}` : c.countUnit ? `per ${c.countUnit}` : sizesText(c.sizes)}
                       </span>
                     </button>
                   );
@@ -245,6 +258,15 @@ export default function StarterPackSheet({ types, replaceStarter = false, onClos
             </section>
           );
         })}
+        {items && !loading && !(q && shown.length === 0) && (
+          <button type="button" className="list-item create own-item" onClick={() => setAdding(q)}>
+            <Icon.plus />
+            <span className="grow">
+              <b>Something missing? Add your own item</b>
+              <span className="small muted"> · any name, size and price</span>
+            </span>
+          </button>
+        )}
       </div>
 
       <div className="pack-foot">
@@ -253,6 +275,17 @@ export default function StarterPackSheet({ types, replaceStarter = false, onClos
           Add <RollingNumber value={total} format={count} /> {total === 1 ? "item" : "items"}
         </button>
       </div>
+      {adding !== null && (
+        <AddProductSheet
+          initialQuery={adding}
+          onClose={() => setAdding(null)}
+          onSaved={() => {
+            setAdding(null);
+            toast({ kind: "ok", text: "Added to your items" });
+          }}
+          onEdit={() => setAdding(null)}
+        />
+      )}
     </Sheet>
   );
 }

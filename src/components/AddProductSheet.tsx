@@ -16,7 +16,7 @@ import { beep } from "../lib/sound";
 import { getState, setState, uid, useStore } from "../lib/store";
 import type { Product } from "../lib/types";
 import {
-  engine, listenNow, onAddSpeech, runItemsCommand, setVoiceContext, stopListening, toast, toggleListening, useVoice,
+  engine, listenNow, onAddSpeech, runItemsCommand, setVoiceContext, stopListening, toast, toggleListening, useVoice, voiceContext,
 } from "../lib/voiceController";
 import BarcodeLink from "./BarcodeLink";
 import MicBanner, { useMicState } from "./MicBanner";
@@ -92,12 +92,14 @@ interface Props {
   onSaved: (productId: string) => void;
   /** an item the shop already has was picked: open it for editing */
   onEdit: (p: Product) => void;
+  /** start with this name typed in (e.g. a search that found nothing in the ready list) */
+  initialQuery?: string;
 }
 
-export default function AddProductSheet({ onClose, onSaved, onEdit }: Props) {
+export default function AddProductSheet({ onClose, onSaved, onEdit, initialQuery }: Props) {
   const products = useStore((s) => s.products);
   const voice = useVoice();
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery ?? "");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [scanning, setScanning] = useState(false);
   const [looking, setLooking] = useState<string | null>(null);
@@ -111,10 +113,12 @@ export default function AddProductSheet({ onClose, onSaved, onEdit }: Props) {
   // everything heard comes here.
   const [mic, setMic] = useMicState();
   useEffect(() => {
+    // the page that opened this sheet gets the mic back when it closes
+    const before = voiceContext();
     setVoiceContext("add");
     return () => {
       stopListening();
-      setVoiceContext("items");
+      setVoiceContext(before === "add" ? "items" : before);
     };
   }, []);
   useEffect(() => {

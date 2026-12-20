@@ -170,6 +170,11 @@ function refreshHints() {
 // engine off so it can't fight the new one for the microphone.
 if (import.meta.hot) import.meta.hot.dispose(() => engine.stop());
 
+/** Which page the mic is working for right now (a sheet can put it back when it closes). */
+export function voiceContext(): VoiceContext {
+  return context;
+}
+
 /** Called by each page when it opens. Pages without voice stop the microphone. */
 export function setVoiceContext(c: VoiceContext) {
   context = c;

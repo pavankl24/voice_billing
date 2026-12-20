@@ -2,10 +2,14 @@
 // in the ready list for the shop's type. A small offer appears above the heard words
 // — "Add ‘ಮಸಾಲೆ ದೋಸೆ’ to your items?" — that never blocks billing and fades away by
 // itself. The ready lists are only searched, never listened for: voice still knows
-// only the shop's own items.
+// only the shop's own items. Something said with an amount ("ಅರ್ಧ ಕೆಜಿ ರಾಜ್ಮಾ",
+// "ಎರಡು ಪ್ಯಾಕೆಟ್ ...") that is in no list at all is offered too, as the shop's own new item.
 import { useEffect, useMemo, useState } from "react";
 import { MASTER_CATALOG, type CatalogItem } from "../data/masterCatalog";
 import { loadPack, type PackItem, type ShopType } from "../data/packs";
+import { searchShop, spokenName } from "../lib/catalogSearch";
+import { keyWords } from "../lib/kannada";
+import { unitOf } from "../lib/numbers";
 import { shopTypesOf, suggestNewItem } from "../lib/shopSetup";
 import type { HeardEntry } from "../lib/store";
 import { useStore } from "../lib/store";
@@ -40,6 +44,30 @@ function loadPool(types: ShopType[]): Promise<PoolItem[]> {
 const MAYBE: Partial<Record<HeardEntry["result"], number>> = { ignored: 0.82, command: 0.86, check: 0.92 };
 const SHOW_MS = 14000;
 
+/** Words people say to each other at the counter: never offered as an item name. */
+const TALK = new Set(["anna", "akka", "amma", "appa", "sir", "madam", "swalpa", "solpa", "beku", "beda", "kodi", "kodu", "haaku", "haki", "maadi", "illa", "ide", "eshtu", "yaake", "bega", "ok", "sari"]);
+
+/**
+ * An item said with a unit or rupee amount that is in no ready list: offer it as the
+ * shop's own new item, named the way it was said. Loose (kg/litre) when a weight or
+ * volume was said, otherwise sold by piece/packet.
+ */
+function ownItem(text: string, products: Parameters<typeof searchShop>[1]): PoolItem | undefined {
+  const words = keyWords(text);
+  const units = words.map(unitOf).filter(Boolean);
+  if (!units.length) return undefined;
+  const name = spokenName(text).trim();
+  const nameKeys = keyWords(name);
+  if (!name || name.length < 2 || name.length > 40 || nameKeys.length > 4 || nameKeys.every((w) => TALK.has(w))) return undefined;
+  if (searchShop(name, products, 1)[0]?.score >= 0.82) return undefined;
+  const kannada = /[\u0C80-\u0CFF]/.test(name);
+  const weight = units.find((u) => u === "kg" || u === "g" || u === "l" || u === "ml");
+  const id = `own-${nameKeys.join("-")}`;
+  return weight
+    ? { id, en: kannada ? "" : name, kn: kannada ? name : "", knLatin: "", hi: "", aliases: [name], type: "loose", unit: weight === "l" || weight === "ml" ? "litre" : "kg" }
+    : { id, en: kannada ? "" : name, kn: kannada ? name : "", knLatin: "", hi: "", aliases: [name], type: "packed", sizes: [units.includes("packet") ? "1 packet" : "1 piece"] };
+}
+
 export default function NewItemOffer() {
   const heard = useStore((s) => s.session.heard);
   const products = useStore((s) => s.products);
@@ -64,7 +92,7 @@ export default function NewItemOffer() {
     if (!last || !pool || dismissed.has(last.id) || Date.now() - last.at > 8000) return;
     const min = MAYBE[last.result];
     if (min === undefined) return;
-    const item = suggestNewItem(last.text, pool, products, min);
+    const item = suggestNewItem(last.text, pool, products, min) ?? (last.result === "ignored" ? ownItem(last.text, products) : undefined);
     if (item) setOffer({ id: last.id, item, text: last.text });
   }, [last?.id, pool]);
 
