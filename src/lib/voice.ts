@@ -52,6 +52,13 @@ const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
 /** iPhone / iPad: every browser there is Safari underneath; only Safari itself has speech recognition. */
 export const isIOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && typeof document !== "undefined" && "ontouchend" in document);
 
+/**
+ * Brave has the speech API but blocks the Google speech service behind it, so every
+ * attempt fails with a "network" error even when the internet works.
+ */
+export const isBrave = !isNativeApp && typeof navigator !== "undefined" && "brave" in navigator;
+const BRAVE_MESSAGE = "Brave blocks the speech service that voice needs. Open Opeska in Chrome or Edge for voice. You can type or scan here.";
+
 /** Firefox (and some others) have no speech recognition at all: say so plainly. */
 export const noSpeechMessage = isIOS
   ? "On iPhone, voice works in Safari: open this same address in Safari (and turn on Settings → Siri → Dictation). You can type here."
@@ -310,9 +317,13 @@ export class VoiceEngine {
         if (++this.badErrors >= 2) {
           this.cb.onStatus(
             "error",
-            e.error === "network"
-              ? "No internet — Kannada voice needs internet. Type or scan meanwhile."
-              : "No microphone found. Check the mic or earbuds.",
+            e.error !== "network"
+              ? "No microphone found. Check the mic or earbuds."
+              : isBrave
+                ? BRAVE_MESSAGE
+                : typeof navigator !== "undefined" && navigator.onLine === false
+                  ? "No internet — Kannada voice needs internet. Type or scan meanwhile."
+                  : "Can't reach the speech service right now. Type or scan meanwhile; voice comes back by itself.",
           );
         }
       }
