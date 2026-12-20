@@ -1,8 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import AddProductSheet from "../components/AddProductSheet";
 import Scanner from "../components/Scanner";
+import SetPricesSheet from "../components/SetPricesSheet";
+import StarterPackSheet from "../components/StarterPackSheet";
+import { bump, calm, foldAway, pulse, useFlipList } from "../components/feel";
+import { More, Scramble } from "../components/fx";
+import { HoldButton, SearchExpand, Segmented } from "../components/motion";
 import { Icon, PinGate, Sheet } from "../components/ui";
 import { money, setPrice } from "../lib/billing";
+import { PARCEL_ID } from "../lib/parcel";
+import { missingPrice, shopTypesOf } from "../lib/shopSetup";
 import { keyWords } from "../lib/kannada";
 import { forgetAliases } from "../lib/parser";
 import { speak } from "../lib/sound";
@@ -22,11 +29,18 @@ export default function ProductsScreen() {
 const unitShort = (p: Product) => (p.unit === "litre" ? "l" : "kg");
 
 function Products() {
-  const products = useStore((s) => s.products);
+  const all = useStore((s) => s.products);
+  // the parcel charge is a bill line, not an item the shop sells
+  const products = useMemo(() => all.filter((p) => p.id !== PARCEL_ID), [all]);
   const [q, setQ] = useState("");
-  const [editing, setEditing] = useState<Product | null>(null);
+  const [editing, setEditing] = useState<{ p: Product; from: HTMLElement | null } | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [fromList, setFromList] = useState(false);
+  const [pricing, setPricing] = useState<string[] | "all" | null>(null);
+  const shopTypes = useStore((s) => s.settings.shopTypes);
+  const unpriced = useMemo(() => products.filter(missingPrice).length, [products]);
 
   const show = (id: string) => {
     setQ("");
@@ -67,42 +81,78 @@ function Products() {
       (p) => [p.name, p.kn, ...p.aliases].some((a) => keyWords(a).join("").includes(k)) || p.variants?.some((v) => v.barcode?.includes(q.trim())),
     );
   }, [products, q]);
+  // rows glide to close the gap when one is deleted (not while a search filters them)
+  useFlipList(listRef, list.map((p) => p.id).join(), !q);
 
   return (
     <div>
-      <div className="row" style={{ margin: "4px 0 12px" }}>
-        <input className="field" placeholder="Search name or barcode" value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="list-head">
+        <SearchExpand value={q} onChange={setQ} placeholder="Search name or barcode" label="Search items">
+          <div className="screen-title">
+            <Scramble text="Items · ಸಾಮಾನು" once="title:items" /> <span className="count">{products.length}</span>
+          </div>
+        </SearchExpand>
         <button className="btn primary add-btn" onClick={() => setAdding(true)} aria-label="Add item by voice, scan or typing">
           <Icon.plus /> <Icon.mic />
         </button>
       </div>
-      <div className="stack">
+      {!q && (
+        <div className="items-actions">
+          <button type="button" className="btn sm" onClick={() => setFromList(true)} aria-label="Add items from the ready list for your shop">
+            <Icon.items /> Add from list
+          </button>
+          {unpriced > 0 && (
+            <button type="button" className="btn sm price-need" onClick={() => setPricing("all")}>
+              ₹ Set prices <span className="need-n">{unpriced}</span>
+            </button>
+          )}
+        </div>
+      )}
+      <div className="stack rows" ref={listRef} style={{ position: "relative" }}>
+        {q && list.length === 0 && <div className="empty-card"><div>No item matches “{q}”</div></div>}
         {list.map((p) => (
-          <button key={p.id} id={`prod-${p.id}`} className={`list-item ${flash === p.id ? "flash" : ""}`} onClick={() => setEditing(p)}>
+          <button key={p.id} id={`prod-${p.id}`} data-flip={p.id} className={`list-item ${flash === p.id ? "flash" : ""}`} onClick={(e) => setEditing({ p, from: e.currentTarget })}>
             <div className="grow">
-              <div className="kn" style={{ fontSize: 17 }}>{p.kn || p.name}</div>
+              <div className="kn li-title">{p.kn || p.name}</div>
               <div className="small muted">
                 {p.name} · {p.type === "loose" ? "Loose" : "Packed"}
                 {p.variants?.some((v) => v.barcode) && " · ▮▯▮ barcode"}
               </div>
             </div>
-            <div className="small" style={{ textAlign: "right", fontWeight: 700 }}>
+            <div className="small price-col">
               {p.type === "loose"
-                ? `${money(p.price ?? 0)}/${unitShort(p)}`
-                : p.variants?.map((v) => <div key={v.id}>{v.label} · {money(v.price)}</div>)}
+                ? (p.price ?? 0) > 0
+                  ? `${money(p.price ?? 0)}/${unitShort(p)}`
+                  : <span className="no-price">price?</span>
+                : p.variants?.map((v) => (
+                    <div key={v.id}>
+                      {v.label} · {v.price > 0 ? money(v.price) : <span className="no-price">price?</span>}
+                    </div>
+                  ))}
             </div>
           </button>
         ))}
       </div>
 
-      {editing && <ProductSheet product={editing} onClose={() => setEditing(null)} />}
+      {fromList && (
+        <StarterPackSheet
+          types={shopTypesOf({ shopTypes })}
+          onClose={() => setFromList(false)}
+          onDone={(added) => {
+            setFromList(false);
+            if (added.length) setTimeout(() => setPricing(added.map((p) => p.id)), 360);
+          }}
+        />
+      )}
+      {pricing && <SetPricesSheet ids={pricing === "all" ? undefined : pricing} onClose={() => setPricing(null)} />}
+      {editing && <ProductSheet product={editing.p} from={editing.from} onClose={() => setEditing(null)} />}
       {adding && (
         <AddProductSheet
           onClose={() => setAdding(false)}
           onSaved={show}
           onEdit={(p) => {
             setAdding(false);
-            setEditing(p);
+            setEditing({ p, from: document.getElementById(`prod-${p.id}`) });
           }}
         />
       )}
@@ -110,7 +160,7 @@ function Products() {
   );
 }
 
-function ProductSheet({ product, onClose }: { product: Product; onClose: () => void }) {
+function ProductSheet({ product, from, onClose }: { product: Product; from: HTMLElement | null; onClose: () => void }) {
   const exists = useStore((s) => s.products.some((p) => p.id === product.id));
   const [p, setP] = useState<Product>(structuredClone(product));
   const [aliasText, setAliasText] = useState(product.aliases.filter((a) => a !== product.kn).join(", "));
@@ -146,32 +196,41 @@ function ProductSheet({ product, onClose }: { product: Product; onClose: () => v
     });
     toast({ kind: "ok", text: `${cleanP.kn || cleanP.name} saved` });
     onClose();
+    // the form shrinks back into its row; then the row pulses: saved
+    const k = calm("item-save", {}, bump("item-save"));
+    setTimeout(() => pulse(document.getElementById(`prod-${cleanP.id}`), k, "accent"), from ? 340 : 60);
   };
 
   const remove = () => {
-    setState((s) => ({ ...s, products: s.products.filter((x) => x.id !== p.id) }));
+    // delete collapse: the form shrinks back into its row, the row folds away, the list closes up
     onClose();
+    setTimeout(
+      () => foldAway(document.getElementById(`prod-${p.id}`), () => setState((s) => ({ ...s, products: s.products.filter((x) => x.id !== p.id) }))),
+      from ? 340 : 0,
+    );
   };
 
   return (
-    <Sheet title={exists ? "Edit item" : "New item"} onClose={onClose}>
+    <Sheet title={exists ? "Edit item" : "New item"} onClose={onClose} from={from}>
       <label className="lbl">Kannada name · ಕನ್ನಡ ಹೆಸರು</label>
       <input className="field" value={p.kn} onChange={(e) => setP({ ...p, kn: e.target.value })} placeholder="ಸಕ್ಕರೆ" />
       <label className="lbl">English name</label>
       <input className="field" value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} placeholder="Sugar" />
-      <label className="lbl">Other names people say (comma separated) — learned names appear here too</label>
-      <textarea className="field" rows={2} value={aliasText} onChange={(e) => setAliasText(e.target.value)} placeholder="sakkare, cheeni" />
 
       <label className="lbl">Type</label>
-      <div className="chips">
-        <button className={`chip ${p.type === "loose" ? "on" : ""}`} onClick={() => setP({ ...p, type: "loose", unit: p.unit ?? "kg", price: p.price ?? 0 })}>Loose (by weight)</button>
-        <button
-          className={`chip ${p.type === "packed" ? "on" : ""}`}
-          onClick={() => setP({ ...p, type: "packed", variants: p.variants?.length ? p.variants : [{ id: uid(), label: "", size: 0, price: 0 }] })}
-        >
-          Packed (packets)
-        </button>
-      </div>
+      <Segmented<Product["type"]>
+        label="Type"
+        value={p.type}
+        onChange={(t) =>
+          t === "loose"
+            ? setP({ ...p, type: "loose", unit: p.unit ?? "kg", price: p.price ?? 0 })
+            : setP({ ...p, type: "packed", variants: p.variants?.length ? p.variants : [{ id: uid(), label: "", size: 0, price: 0 }] })
+        }
+        options={[
+          { value: "loose", label: "Loose (by weight)" },
+          { value: "packed", label: "Packed (packets)" },
+        ]}
+      />
 
       {p.type === "loose" ? (
         <div className="row" style={{ marginTop: 10 }}>
@@ -201,20 +260,30 @@ function ProductSheet({ product, onClose }: { product: Product; onClose: () => v
           <button className="btn sm" onClick={() => setP({ ...p, variants: [...(p.variants ?? []), { id: uid(), label: "", size: 0, price: 0 }] })}>
             <Icon.plus /> Add size
           </button>
-          {(p.variants?.length ?? 0) > 1 && (
-            <>
-              <label className="lbl">If no size is said</label>
-              <select className="field" value={p.defaultVariantId ?? ""} onChange={(e) => setP({ ...p, defaultVariantId: e.target.value || undefined })}>
-                <option value="">Ask me which size</option>
-                {p.variants?.map((v) => <option key={v.id} value={v.id}>Use {v.label || "?"}</option>)}
-              </select>
-            </>
-          )}
         </div>
       )}
 
+      {/* rare options, folded away (Hick's law): other spoken names, default pack size */}
+      <More label="More · other names, default size">
+        <label className="lbl" style={{ margin: "0 2px" }}>Other names people say (comma separated) — learned names appear here too</label>
+        <textarea className="field" rows={2} value={aliasText} onChange={(e) => setAliasText(e.target.value)} placeholder="sakkare, cheeni" />
+        {p.type === "packed" && (p.variants?.length ?? 0) > 1 && (
+          <>
+            <label className="lbl" style={{ margin: "0 2px" }}>If no size is said</label>
+            <select className="field" value={p.defaultVariantId ?? ""} onChange={(e) => setP({ ...p, defaultVariantId: e.target.value || undefined })}>
+              <option value="">Ask me which size</option>
+              {p.variants?.map((v) => <option key={v.id} value={v.id}>Use {v.label || "?"}</option>)}
+            </select>
+          </>
+        )}
+      </More>
+
       <div className="row" style={{ marginTop: 16 }}>
-        {exists && <button className="btn danger" onClick={remove}>Delete</button>}
+        {exists && (
+          <HoldButton className="danger" label={`Hold to delete ${p.kn || p.name}`} onConfirm={remove}>
+            Hold to delete
+          </HoldButton>
+        )}
         <button className="btn primary grow" disabled={!valid} onClick={save}>Save</button>
       </div>
 

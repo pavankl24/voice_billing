@@ -22,6 +22,7 @@ import BarcodeLink from "./BarcodeLink";
 import MicBanner, { useMicState } from "./MicBanner";
 import Scanner from "./Scanner";
 import VoiceOrb, { type OrbMode } from "./VoiceOrb";
+import { Segmented, SkeletonRow } from "./motion";
 import { Icon, Sheet } from "./ui";
 
 interface SizeRow {
@@ -289,9 +290,15 @@ export default function AddProductSheet({ onClose, onSaved, onEdit }: Props) {
         <>
           <div className="row">
             <input className="field" placeholder="Or type the name" value={query} onChange={(e) => setQuery(e.target.value)} />
-            <button className="btn" onClick={() => setScanning(true)} aria-label="Scan barcode">▮▯▮ Scan</button>
+            <button className="btn" onClick={() => setScanning(true)} aria-label="Scan barcode"><Icon.scan /> Scan</button>
           </div>
-          {looking && <div className="note" style={{ marginTop: 10 }}>Looking up barcode {looking}…</div>}
+          {looking && (
+            <div className="lookup stack" aria-busy="true">
+              <div className="small muted" role="status">Looking up barcode {looking}…</div>
+              <SkeletonRow />
+              <SkeletonRow lines={1} />
+            </div>
+          )}
 
           {query.trim() && (
             <div className="stack" style={{ marginTop: 8 }}>
@@ -365,10 +372,15 @@ function PriceStep({ draft: d, onChange, onBack, onSave, onLink }: {
         <input className="field" value={d.kn} placeholder="ಕನ್ನಡ ಹೆಸರು" onChange={(e) => onChange({ ...d, kn: e.target.value })} />
         <input className="field" value={d.name} placeholder="English name" onChange={(e) => onChange({ ...d, name: e.target.value })} />
       </div>
-      <div className="chips">
-        <button className={`chip ${d.type === "loose" ? "on" : ""}`} onClick={() => onChange({ ...d, type: "loose" })}>Loose (by weight)</button>
-        <button className={`chip ${d.type === "packed" ? "on" : ""}`} onClick={() => onChange({ ...d, type: "packed" })}>Packed</button>
-      </div>
+      <Segmented<Draft["type"]>
+        label="Type"
+        value={d.type}
+        onChange={(type) => onChange({ ...d, type })}
+        options={[
+          { value: "loose", label: "Loose (by weight)" },
+          { value: "packed", label: "Packed" },
+        ]}
+      />
       {d.type === "loose" ? (
         <div className="row">
           <input className="field big-price" inputMode="decimal" autoFocus placeholder="₹ price" value={d.price || ""} onChange={(e) => onChange({ ...d, price: parseFloat(e.target.value) || 0 })} />

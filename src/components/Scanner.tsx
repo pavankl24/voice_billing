@@ -2,6 +2,7 @@
 // Uses the phone's built-in BarcodeDetector (Chrome on Android); other browsers
 // fall back to the ZXing library. The code can also be typed.
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Skeleton } from "./motion";
 import { Sheet } from "./ui";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -21,6 +22,8 @@ interface Props {
 export default function Scanner({ title, onCode, onClose, continuous = false, children }: Props) {
   const video = useRef<HTMLVideoElement>(null);
   const [error, setError] = useState("");
+  // Doherty threshold: the camera can take a second to wake; show it is coming, not a black box
+  const [live, setLive] = useState(false);
   const [typed, setTyped] = useState("");
   const [last, setLast] = useState<string[]>([]);
   const onCodeRef = useRef(onCode);
@@ -104,7 +107,13 @@ export default function Scanner({ title, onCode, onClose, continuous = false, ch
   return (
     <Sheet title={title} onClose={onClose}>
       <div className="scan-box">
-        <video ref={video} playsInline muted />
+        <video ref={video} playsInline muted onPlaying={() => setLive(true)} />
+        {!live && !error && (
+          <div className="scan-wait" role="status">
+            <Skeleton w="100%" h="100%" r={0} />
+            <span>Starting camera…</span>
+          </div>
+        )}
         <div className="scan-line" />
         {error && <div className="scan-error">{error}</div>}
       </div>

@@ -1,4 +1,4 @@
-// Microphone permission: find out whether the phone lets Lekka use the mic, ask
+// Microphone permission: find out whether the phone lets Opeska use the mic, ask
 // for it with the phone's real "Allow" pop-up, and explain how to unblock it.
 //
 // Phones only show the pop-up after the user taps something, and once the mic is
@@ -72,9 +72,9 @@ export async function askForMic(): Promise<MicState> {
 export function unblockSteps(): string[] {
   if (isNativeApp)
     return [
-      "Open the phone's Settings → Apps → Lekka → Permissions.",
+      "Open the phone's Settings → Apps → Opeska → Permissions.",
       "Tap Microphone → Allow (\"Allow only while using the app\" is fine).",
-      "Come back to Lekka.",
+      "Come back to Opeska.",
     ];
   if (isIOSChrome)
     return [

@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
+import { bump, calm, pulse, useCalm } from "../components/feel";
+import { CheckDraw, IconSwap, More, Scramble } from "../components/fx";
+import { burstRewards, ProgressButton, RollingNumber, Segmented } from "../components/motion";
 import { Icon, Sheet } from "../components/ui";
 import { billText, billTotal, findProduct, money, qtyText, saveBill, setStatus, smsText } from "../lib/billing";
 import { keyWords, similarity } from "../lib/kannada";
 import { customerBalance, getState, setState, uid, updateSettings, useStore } from "../lib/store";
 import type { Bill, Payments } from "../lib/types";
 import { isValidUpiId, smsLink, upiLink, upiQr, whatsappLink } from "../lib/upi";
+import { lineNeedsPrice } from "../lib/shopSetup";
 import { onVoicePayment } from "../lib/voiceController";
 
 type Mode = "cash" | "upi" | "credit" | "split";
@@ -14,6 +18,8 @@ export default function ReviewScreen({ onSaved }: { onSaved: (b: Bill) => void }
   const settings = useStore((s) => s.settings);
   const customers = useStore((s) => s.customers);
   const total = billTotal(lines);
+  const products = useStore((s) => s.products);
+  const noPrice = lines.filter((l) => lineNeedsPrice(l, products.find((p) => p.id === l.productId)));
 
   const [mode, setMode] = useState<Mode>("cash");
   /** money actually received now (cash/UPI); empty = full amount */
@@ -88,6 +94,7 @@ export default function ReviewScreen({ onSaved }: { onSaved: (b: Bill) => void }
   }, [total]);
 
   const save = () => {
+    if (!canSave) return;
     const bill = saveBill(pay, pay.credit > 0 ? customerId : undefined);
     onSaved(bill);
   };
@@ -100,26 +107,34 @@ export default function ReviewScreen({ onSaved }: { onSaved: (b: Bill) => void }
         {settings.practice && <span className="badge">PRACTICE</span>}
       </div>
 
-      <div className="card" style={{ textAlign: "center", background: "linear-gradient(135deg,#0c2d48,#1e1b4b)", borderColor: "#1e4a73" }}>
+      <div className="card total-hero">
         <div className="muted" style={{ fontWeight: 600 }}>Total · ಒಟ್ಟು</div>
-        <div className="huge">{money(total)}</div>
+        <div className="huge"><RollingNumber value={total} format={money} from={0} /></div>
         <div className="small muted" style={{ marginTop: 6 }}>
           Say “cash”, “UPI”, “Ramesh khatege haaku” or “saavira cash, baaki Ramesh khatege”
         </div>
       </div>
 
+      {noPrice.length > 0 && (
+        <div className="note warn no-price-note" role="alert">
+          <b>{noPrice.length === 1 ? "1 item has" : `${noPrice.length} items have`} no price</b> and count as ₹0:{" "}
+          {noPrice.map((l) => products.find((p) => p.id === l.productId)?.kn).filter(Boolean).join(", ")}.{" "}
+          <button type="button" className="link-btn" onClick={() => setStatus("active")}>Go back and tap “price?”</button>
+        </div>
+      )}
+
       <div className="section-title">Payment · ಪಾವತಿ</div>
-      <div className="pay-grid">
-        <button className={`pay cash ${mode === "cash" ? "on" : ""}`} onClick={() => choose("cash")}>
-          <span className="ico">💵</span>Cash<small>ನಗದು</small>
-        </button>
-        <button className={`pay upi ${mode === "upi" ? "on" : ""}`} onClick={() => choose("upi")}>
-          <span className="ico">📱</span>UPI<small>ಯುಪಿಐ</small>
-        </button>
-        <button className={`pay credit ${mode === "credit" ? "on" : ""}`} onClick={() => choose("credit")}>
-          <span className="ico">📒</span>Khata<small>ಸಾಲ</small>
-        </button>
-      </div>
+      <Segmented<Mode>
+        className="pay-seg"
+        label="Payment method"
+        value={mode === "split" ? undefined : mode}
+        onChange={choose}
+        options={[
+          { value: "cash", aria: "Cash", label: <><span className="ico" aria-hidden>💵</span>Cash<small>ನಗದು</small></> },
+          { value: "upi", aria: "UPI", label: <><span className="ico" aria-hidden>📱</span>UPI<small>ಯುಪಿಐ</small></> },
+          { value: "credit", aria: "Khata", label: <><span className="ico" aria-hidden>📒</span>Khata<small>ಸಾಲ</small></> },
+        ]}
+      />
       {(mode === "cash" || mode === "upi") && (
         <div className="card" style={{ marginTop: 10 }}>
           <label className="lbl" style={{ marginTop: 0 }}>Amount received · ಪಡೆದ ಹಣ</label>
@@ -143,14 +158,14 @@ export default function ReviewScreen({ onSaved }: { onSaved: (b: Bill) => void }
           )}
           {change > 0 && <div className="remain good">Give back change · ಚಿಲ್ಲರೆ {money(change)}</div>}
           {pay.credit > 0 && (
-            <div className="remain bad" style={{ background: "#3b2a06", color: "#fde68a" }}>
+            <div className="remain owe">
               {money(pay.credit)} not paid → goes to khata (loan)
             </div>
           )}
         </div>
       )}
 
-      <button className={`chip ${mode === "split" ? "on" : ""}`} style={{ marginTop: 10 }} onClick={() => choose("split")}>
+      <button className={`chip split-chip ${mode === "split" ? "on" : ""}`} aria-pressed={mode === "split"} onClick={() => choose("split")}>
         ➗ Split: part cash, part UPI, part khata
       </button>
 
@@ -202,7 +217,10 @@ export default function ReviewScreen({ onSaved }: { onSaved: (b: Bill) => void }
             <>
               <div className="qr"><img src={qr} alt={`UPI QR for ${money(pay.upi)}`} /></div>
               <div style={{ marginTop: 8, fontWeight: 700 }}>Scan to pay {money(pay.upi)}</div>
-              <div className="small muted">{settings.upiId}</div>
+              <div className="row" style={{ justifyContent: "center", gap: 4 }}>
+                <span className="small muted">{settings.upiId}</span>
+                <CopyButton text={settings.upiId} label="Copy UPI ID" />
+              </div>
             </>
           ) : (
             <div className="stack">
@@ -231,9 +249,24 @@ export default function ReviewScreen({ onSaved }: { onSaved: (b: Bill) => void }
         </div>
       </details>
 
-      <button className="btn ok block" style={{ marginTop: 14, minHeight: 60, fontSize: 18 }} disabled={!canSave} onClick={save}>
+      <ProgressButton
+        className="btn ok block save-btn"
+        disabled={!canSave}
+        minBusyMs={0}
+        doneMs={340}
+        doneLabel={`Saved · ${money(total)}`}
+        onRun={() => true}
+        onSuccess={(el) => {
+          // pulse to confirm, calmer as the day goes on: the first saves get the full
+          // reward burst, then a short pulse, then just the drawn check (and the buzz)
+          const k = calm("save", { daily: true, fresh: 3, settled: 15 }, bump("save"));
+          if (k >= 1) burstRewards(el);
+          pulse(el, k);
+        }}
+        onDone={() => save()}
+      >
         {needCustomer ? "Choose khata customer" : `Save bill · ${money(total)}`}
-      </button>
+      </ProgressButton>
 
       {pickCustomer && (
         <CustomerPicker
@@ -243,6 +276,29 @@ export default function ReviewScreen({ onSaved }: { onSaved: (b: Bill) => void }
         />
       )}
     </div>
+  );
+}
+
+/** Copy, then the copy icon morphs into a drawn tick for a moment. */
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (!done) return;
+    const t = setTimeout(() => setDone(false), 1600);
+    return () => clearTimeout(t);
+  }, [done]);
+  return (
+    <button
+      type="button"
+      className="icon-btn copy-btn"
+      aria-label={done ? "Copied" : label}
+      onClick={() => {
+        void navigator.clipboard?.writeText(text).catch(() => {});
+        setDone(true);
+      }}
+    >
+      <IconSwap k={done ? "ok" : "copy"}>{done ? <CheckDraw size={20} ring={false} /> : <Icon.copy />}</IconSwap>
+    </button>
   );
 }
 
@@ -272,7 +328,7 @@ export function CustomerPicker({ onPick, onClose, initialName = "" }: { onPick: 
               <div style={{ fontWeight: 700 }}>{c.name}</div>
               <div className="small muted">{c.phone ?? "no phone"}</div>
             </div>
-            <span className="small" style={{ color: "#fbbf24", fontWeight: 700 }}>{money(customerBalance(state, c.id))}</span>
+            <span className="small" style={{ color: "var(--warn)", fontWeight: 700 }}>{money(customerBalance(state, c.id))}</span>
           </button>
         ))}
         {q.trim() && !customers.some((c) => c.name.toLowerCase() === q.trim().toLowerCase()) && (
@@ -292,6 +348,8 @@ export function DoneSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
   const customer = state.customers.find((c) => c.id === bill.customerId);
   const [phone, setPhone] = useState(customer?.phone ?? "");
   const digits = phone.replace(/\D/g, "");
+  // the headline scrambles in while saving is new; once routine it just appears
+  const fresh = useCalm("save", { daily: true, fresh: 4, settled: 15 }) >= 0.6;
   const okPhone = digits.length >= 10;
 
   // remember a khata customer's number for next time
@@ -303,12 +361,14 @@ export function DoneSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
 
   return (
     <Sheet onClose={onClose}>
-      <div style={{ textAlign: "center", padding: "6px 0 14px" }}>
-        <div style={{ fontSize: 46 }}>✅</div>
-        <div className="huge">{money(bill.total)}</div>
-        <div className="muted">{bill.practice ? "Practice bill (not saved)" : "Bill saved"}</div>
+      <div className="done-head">
+        <div className="done-badge" aria-hidden><CheckDraw size={72} /></div>
+        <div className="huge"><RollingNumber value={bill.total} format={money} from={0} /></div>
+        <div className="muted done-title">
+          <Scramble text={bill.practice ? "Practice bill (not saved)" : "Bill saved"} off={!fresh} />
+        </div>
         {bill.payments.credit > 0 && customer && (
-          <div className="small" style={{ color: "#fde68a", marginTop: 4 }}>{money(bill.payments.credit)} added to {customer.name}'s khata</div>
+          <div className="small" style={{ color: "var(--warn)", marginTop: 4 }}>{money(bill.payments.credit)} added to {customer.name}'s khata</div>
         )}
       </div>
       <div className="stack">
@@ -323,8 +383,7 @@ export function DoneSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
             💬 SMS
           </a>
           <a
-            className="btn grow"
-            style={{ background: "#128c7e", border: 0 }}
+            className="btn grow wa"
             href={whatsappLink(billText(bill, state), phone)}
             target="_blank"
             rel="noreferrer"
@@ -333,9 +392,11 @@ export function DoneSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
             WhatsApp
           </a>
         </div>
-        <div className="small muted">SMS works on every phone, even without WhatsApp. Your phone's SMS app opens with the bill ready; you press send.</div>
-        <button className="btn block" onClick={() => printBill(billText(bill, state))}>🖨 Print</button>
-        <button className="btn primary block" onClick={onClose}>Next bill</button>
+        <button className="btn primary block next-bill" onClick={onClose}>Next bill</button>
+        <More label="More · print, how SMS works">
+          <div className="small muted">SMS works on every phone, even without WhatsApp. Your phone's SMS app opens with the bill ready; you press send.</div>
+          <button className="btn block" onClick={() => printBill(billText(bill, state))}>🖨 Print</button>
+        </More>
       </div>
     </Sheet>
   );

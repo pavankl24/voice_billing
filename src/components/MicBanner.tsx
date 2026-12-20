@@ -6,7 +6,7 @@ import { askForMic, micState, onMicStateChange, unblockSteps, type MicState } fr
 import { MIC_BLOCKED_MESSAGE, speechSupported } from "../lib/voice";
 import { useVoice } from "../lib/voiceController";
 
-const OK_KEY = "lekka-mic-ok";
+const OK_KEY = "lekka-mic-ok"; // old name kept so saved data still loads
 
 /** The phone's mic permission, kept up to date. "granted" also when an older phone can't tell but it worked before. */
 export function useMicState(): [MicState | "checking", (s: MicState) => void] {
@@ -51,14 +51,14 @@ export default function MicBanner({ state, setState, onGranted, compact = false 
   };
 
   if (state === "insecure") {
-    return <div className={`mic-banner warn ${compact ? "compact" : ""}`}>🎤 Voice needs Lekka's secure address (https://…). Open Lekka from its https link.</div>;
+    return <div className={`mic-banner warn ${compact ? "compact" : ""}`}>🎤 Voice needs Opeska's secure address (https://…). Open Opeska from its https link.</div>;
   }
 
   if (state === "denied") {
     return (
       <div className={`mic-banner warn ${compact ? "compact" : ""}`}>
-        <b>🎤 The microphone is blocked for Lekka</b>
-        <div className="small">Lekka can't hear you until you allow it:</div>
+        <b>🎤 The microphone is blocked for Opeska</b>
+        <div className="small">Opeska can't hear you until you allow it:</div>
         <ol>
           {unblockSteps().map((s) => <li key={s}>{s}</li>)}
         </ol>
@@ -75,7 +75,7 @@ export default function MicBanner({ state, setState, onGranted, compact = false 
     <div className={`mic-banner ${compact ? "compact" : ""}`}>
       <div>
         <b>🎤 Turn on the microphone</b>
-        {!compact && <div className="small muted">Lekka listens to your bill. Tap the button, then tap <b>Allow</b>.</div>}
+        {!compact && <div className="small muted">Opeska listens to your bill. Tap the button, then tap <b>Allow</b>.</div>}
       </div>
       <button className="btn primary" onClick={ask} disabled={busy}>{busy ? "Waiting…" : "Turn on mic"}</button>
     </div>

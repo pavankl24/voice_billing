@@ -7,5 +7,12 @@ import basicSsl from "@vitejs/plugin-basic-ssl";
 // shows a warning once: tap Advanced → Proceed.
 export default defineConfig(({ mode }) => ({
   plugins: [react(), ...(mode === "phone" ? [basicSsl()] : [])],
-  server: { port: mode === "phone" ? 5181 : 5180, strictPort: true },
+  server: {
+    port: mode === "phone" ? 5181 : 5180,
+    strictPort: true,
+    // the Python environments, models and the Android copy of the app are not part of the web app
+    watch: { ignored: ["**/asr/**", "**/ml/.venv/**", "**/ml/data/**", "**/android/**", "**/dist/**"] },
+  },
+  // only the app's own page: otherwise Vite scans every .html under asr/ and android/ and stalls
+  optimizeDeps: { entries: ["index.html"] },
 }));
