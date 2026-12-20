@@ -16,6 +16,8 @@ export interface CatalogItem {
   unit?: "kg" | "litre";
   /** packed: common pack sizes, e.g. "500 g", "1 l", "1 pack" */
   sizes?: string[];
+  /** Section of the list ("Rice and grains", "Beverages"…), used by the starter-pack picker */
+  category?: string;
 }
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -30,8 +32,12 @@ const P = (en: string, kn: string, knLatin: string, hi: string, sizes: string, a
   id: slug(en), en, kn, knLatin, hi, aliases: list(aliases), type: "packed", sizes: list(sizes),
 });
 
+/** Every item of one section of the list gets that section as its category. */
+const section = (category: string, items: CatalogItem[]): CatalogItem[] => items.map((c) => ({ ...c, category }));
+
 export const MASTER_CATALOG: CatalogItem[] = [
   // ── Rice, grains, flours ──
+  ...section("Rice and grains", [
   L("Rice", "ಅಕ್ಕಿ", "akki", "chawal", "rice"),
   L("Sona Masuri Rice", "ಸೋನಾ ಮಸೂರಿ ಅಕ್ಕಿ", "sona masuri akki", "sona masoori chawal", "sona masoori"),
   L("Raw Rice", "ಹಸಿ ಅಕ್ಕಿ", "hasi akki", "kachcha chawal"),
@@ -63,8 +69,10 @@ export const MASTER_CATALOG: CatalogItem[] = [
   P("Vermicelli (Shavige)", "ಶಾವಿಗೆ", "shavige", "sevai", "200 g|500 g", "semiya|vermicelli|shavige"),
   P("Oats", "ಓಟ್ಸ್", "oats", "oats", "500 g|1 kg", "quaker|saffola oats"),
   P("Corn Flakes", "ಕಾರ್ನ್ ಫ್ಲೇಕ್ಸ್", "corn flakes", "corn flakes", "250 g|500 g", "kelloggs"),
+  ]),
 
   // ── Dals and pulses ──
+  ...section("Dals and pulses", [
   L("Toor Dal", "ತೊಗರಿ ಬೇಳೆ", "togari bele", "arhar dal", "tur dal|toor|togari"),
   L("Moong Dal", "ಹೆಸರು ಬೇಳೆ", "hesaru bele", "moong dal", "moong|hesru bele"),
   L("Green Gram", "ಹೆಸರು ಕಾಳು", "hesaru kalu", "sabut moong", "green moong|hesru kalu"),
@@ -83,16 +91,20 @@ export const MASTER_CATALOG: CatalogItem[] = [
   L("Groundnut", "ಕಡಲೆ ಬೀಜ", "kadale beeja", "moongphali", "shenga|peanut|kadle beeja|ground nut"),
   L("Moth Beans", "ಮಡಕೆ ಕಾಳು", "madake kalu", "moth", "matki"),
   P("Soya Chunks", "ಸೋಯಾ", "soya", "soya badi", "200 g|1 kg", "meal maker|soya chunks|nutrela"),
+  ]),
 
   // ── Sugar, salt, jaggery ──
+  ...section("Sugar, salt and jaggery", [
   L("Sugar", "ಸಕ್ಕರೆ", "sakkare", "cheeni", "chini|shakkar"),
   L("Jaggery", "ಬೆಲ್ಲ", "bella", "gud", "jaggery|gur"),
   L("Jaggery Powder", "ಬೆಲ್ಲದ ಪುಡಿ", "bellada pudi", "gud powder"),
   L("Sugar Candy", "ಕಲ್ಲು ಸಕ್ಕರೆ", "kallu sakkare", "mishri", "kalsakkare"),
   P("Salt", "ಉಪ್ಪು", "uppu", "namak", "1 kg", "tata salt|iodised salt|namak"),
   L("Crystal Salt", "ಕಲ್ಲುಪ್ಪು", "kalluppu", "khada namak", "kallu uppu|rock salt"),
+  ]),
 
   // ── Spices and dry fruits ──
+  ...section("Spices and masala", [
   L("Turmeric Powder", "ಅರಿಶಿನ ಪುಡಿ", "arishina pudi", "haldi", "arisina|haldi|turmeric"),
   L("Chilli Powder", "ಖಾರದ ಪುಡಿ", "kharada pudi", "lal mirch powder", "menasinakai pudi|chilli powder|mirchi powder"),
   L("Dry Red Chilli", "ಒಣ ಮೆಣಸಿನಕಾಯಿ", "ona menasinakayi", "sukhi lal mirch", "byadagi|guntur|red chilli|ona menasu"),
@@ -123,8 +135,10 @@ export const MASTER_CATALOG: CatalogItem[] = [
   P("Puliyogare Mix", "ಪುಳಿಯೋಗರೆ ಗೊಜ್ಜು", "puliyogare gojju", "imli rice mix", "100 g|200 g", "puliogare|puliyogare"),
   P("Bajji Bonda Mix", "ಬಜ್ಜಿ ಮಿಕ್ಸ್", "bajji mix", "pakoda mix", "200 g|500 g", "bonda mix"),
   P("Gulab Jamun Mix", "ಜಾಮೂನ್ ಮಿಕ್ಸ್", "jamun mix", "gulab jamun mix", "100 g|200 g", "jamoon mix|mtr jamun"),
+  ]),
 
   // ── Oils and ghee ──
+  ...section("Oils and ghee", [
   P("Sunflower Oil", "ಸೂರ್ಯಕಾಂತಿ ಎಣ್ಣೆ", "suryakanti enne", "sunflower tel", "1 l|5 l", "gold winner|freedom|sunpure|sunflower oil|fortune"),
   L("Groundnut Oil", "ಕಡಲೆಕಾಯಿ ಎಣ್ಣೆ", "kadalekayi enne", "moongphali tel", "shenga enne|groundnut oil", "litre"),
   P("Coconut Oil", "ಕೊಬ್ಬರಿ ಎಣ್ಣೆ", "kobbari enne", "nariyal tel", "100 ml|200 ml|500 ml", "parachute|coconut oil|tengina enne"),
@@ -135,8 +149,10 @@ export const MASTER_CATALOG: CatalogItem[] = [
   P("Ghee", "ತುಪ್ಪ", "tuppa", "ghee", "200 ml|500 ml|1 l", "nandini ghee|ghee"),
   P("Vanaspati (Dalda)", "ಡಾಲ್ಡಾ", "dalda", "vanaspati", "500 g|1 kg", "vanaspati"),
   P("Lamp Oil", "ದೀಪದ ಎಣ್ಣೆ", "deepada enne", "diya tel", "500 ml|1 l", "deepa enne|pooja oil"),
+  ]),
 
   // ── Milk, dairy, bakery ──
+  ...section("Dairy and eggs", [
   P("Milk", "ಹಾಲು", "haalu", "doodh", "500 ml|1 l", "nandini|milk|halu"),
   P("Curd", "ಮೊಸರು", "mosaru", "dahi", "200 g|500 g|1 kg", "curd|dahi|mosru"),
   P("Butter", "ಬೆಣ್ಣೆ", "benne", "makhan", "100 g|500 g", "amul butter|butter"),
@@ -149,8 +165,10 @@ export const MASTER_CATALOG: CatalogItem[] = [
   P("Eggs", "ಮೊಟ್ಟೆ", "motte", "anda", "1 pc|6 pc|30 pc", "egg|anda|motte"),
   P("Cake", "ಕೇಕ್", "cake", "cake", "1 pc", "cup cake|slice cake"),
   P("Ice Cream", "ಐಸ್ ಕ್ರೀಮ್", "ice cream", "ice cream", "1 pc", "kulfi|cone"),
+  ]),
 
   // ── Tea, coffee, drinks ──
+  ...section("Beverages", [
   P("Tea Powder", "ಟೀ ಪುಡಿ", "tea pudi", "chai patti", "100 g|250 g|500 g|1 kg", "red label|tata tea|3 roses|brooke bond|taj mahal|chai"),
   P("Coffee Powder", "ಕಾಫಿ ಪುಡಿ", "coffee pudi", "coffee", "100 g|200 g|500 g", "filter coffee|cothas|coffee"),
   P("Instant Coffee", "ಬ್ರೂ ಕಾಫಿ", "bru coffee", "instant coffee", "50 g|100 g|200 g", "bru|nescafe"),
@@ -160,8 +178,10 @@ export const MASTER_CATALOG: CatalogItem[] = [
   P("Cold Drink", "ಕೂಲ್ ಡ್ರಿಂಕ್", "cool drink", "cold drink", "250 ml|750 ml|2 l", "coke|pepsi|sprite|thums up|7up|maaza|frooti|fanta|mirinda|cool drink"),
   P("Water Bottle", "ನೀರಿನ ಬಾಟಲ್", "neerina bottle", "paani ki bottle", "500 ml|1 l|2 l", "bisleri|kinley|aquafina|water"),
   P("Fruit Juice", "ಜ್ಯೂಸ್", "juice", "juice", "200 ml|1 l", "real juice|tropicana|frooti"),
+  ]),
 
   // ── Snacks, biscuits, instant food ──
+  ...section("Snacks and biscuits", [
   P("Maggi Noodles", "ಮ್ಯಾಗಿ", "maggi", "maggi", "70 g|280 g", "maggi|noodles|top ramen"),
   P("Yippee Noodles", "ಯಿಪ್ಪೀ", "yippee", "yippee", "70 g|280 g", "yippee noodles|sunfeast yippee"),
   P("Parle-G", "ಪಾರ್ಲೆ ಜಿ", "parle g", "parle g", "1 pack", "parle|parle ji|glucose biscuit"),
@@ -182,8 +202,10 @@ export const MASTER_CATALOG: CatalogItem[] = [
   P("Idli Dosa Batter", "ದೋಸೆ ಹಿಟ್ಟು", "dose hittu", "dosa batter", "500 g|1 kg", "idli hittu|dosa batter|id batter"),
   P("Baking Soda", "ಅಡುಗೆ ಸೋಡಾ", "aduge soda", "meetha soda", "100 g", "cooking soda|baking soda|soda pudi"),
   P("Condensed Milk", "ಮಿಲ್ಕ್‌ಮೇಡ್", "milkmaid", "condensed milk", "400 g", "milkmaid"),
+  ]),
 
   // ── Soap, washing, cleaning ──
+  ...section("Cleaning and washing", [
   P("Bath Soap", "ಸೋಪು", "sopu", "nahane ka sabun", "1 pc", "lux|lifebuoy|santoor|dettol soap|cinthol|hamam|medimix|pears|soap"),
   P("Mysore Sandal Soap", "ಮೈಸೂರು ಸ್ಯಾಂಡಲ್ ಸೋಪು", "mysore sandal sopu", "mysore sandal sabun", "1 pc", "mysore sandal|sandal soap"),
   P("Detergent Powder", "ಸರ್ಫ್ ಪುಡಿ", "surf pudi", "kapde dhone ka powder", "500 g|1 kg", "surf excel|ariel|tide|wheel|rin powder|nirma|ghadi|washing powder"),
@@ -194,8 +216,10 @@ export const MASTER_CATALOG: CatalogItem[] = [
   P("Toilet Cleaner", "ಟಾಯ್ಲೆಟ್ ಕ್ಲೀನರ್", "toilet cleaner", "toilet cleaner", "500 ml|1 l", "harpic"),
   P("Hand Wash", "ಹ್ಯಾಂಡ್ ವಾಶ್", "hand wash", "hand wash", "200 ml", "dettol handwash|lifebuoy handwash"),
   P("Broom", "ಪೊರಕೆ", "porake", "jhadu", "1 pc", "jhadu|broom"),
+  ]),
 
   // ── Personal care ──
+  ...section("Personal care", [
   P("Toothpaste", "ಟೂತ್‌ಪೇಸ್ಟ್", "toothpaste", "toothpaste", "100 g|200 g", "colgate|pepsodent|close up|sensodyne|dabur red|paste"),
   P("Toothbrush", "ಟೂತ್‌ಬ್ರಷ್", "toothbrush", "toothbrush", "1 pc", "brush|colgate brush"),
   P("Shampoo", "ಶಾಂಪೂ", "shampoo", "shampoo", "1 sachet|180 ml", "clinic plus|sunsilk|head and shoulders|chik|shampoo"),
@@ -204,8 +228,10 @@ export const MASTER_CATALOG: CatalogItem[] = [
   P("Sanitary Pads", "ಪ್ಯಾಡ್", "pad", "pad", "1 pack", "whisper|stayfree|pads"),
   P("Diapers", "ಡೈಪರ್", "diaper", "diaper", "1 pack", "pampers|huggies|mamypoko"),
   P("Shaving Blade", "ಬ್ಲೇಡ್", "blade", "blade", "1 pc", "gillette|7 o clock"),
+  ]),
 
   // ── Pooja and home ──
+  ...section("Pooja items", [
   P("Agarbatti", "ಊದುಬತ್ತಿ", "udubatti", "agarbatti", "1 pack", "agarbatti|cycle|incense"),
   P("Camphor", "ಕರ್ಪೂರ", "karpura", "kapur", "1 pack", "karpoora|kapoor"),
   P("Kumkum", "ಕುಂಕುಮ", "kumkuma", "kumkum", "1 pack", "kumkum|sindoor"),
@@ -218,8 +244,10 @@ export const MASTER_CATALOG: CatalogItem[] = [
   P("Notebook", "ನೋಟ್‌ಬುಕ್", "notebook", "copy", "1 pc", "book|classmate"),
   L("Betel Leaves", "ವೀಳ್ಯದೆಲೆ", "veelyadele", "paan patta", "veeledele|paan|ele"),
   L("Areca Nut", "ಅಡಿಕೆ", "adike", "supari", "supari|adke"),
+  ]),
 
   // ── Vegetables ──
+  ...section("Vegetables", [
   L("Onion", "ಈರುಳ್ಳಿ", "eerulli", "pyaz", "ulli|eerulli|onion|kanda"),
   L("Sambar Onion", "ಸಾಂಬಾರ್ ಈರುಳ್ಳಿ", "sambar eerulli", "chhota pyaz", "small onion"),
   L("Tomato", "ಟೊಮೆಟೊ", "tomato", "tamatar", "tamata|tometo"),
@@ -251,8 +279,10 @@ export const MASTER_CATALOG: CatalogItem[] = [
   L("Methi Leaves", "ಮೆಂತ್ಯ ಸೊಪ್ಪು", "menthya soppu", "methi patta", "menthe soppu|methi"),
   L("Green Peas", "ಹಸಿ ಬಟಾಣಿ", "hasi batani", "hari matar", "matar|green peas"),
   P("Coconut", "ತೆಂಗಿನಕಾಯಿ", "tenginakayi", "nariyal", "1 pc", "kayi|coconut|nariyal|tengu"),
+  ]),
 
   // ── Fruits ──
+  ...section("Fruits", [
   L("Banana", "ಬಾಳೆಹಣ್ಣು", "balehannu", "kela", "bale hannu|kela|banana"),
   L("Apple", "ಸೇಬು", "sebu", "seb", "apple|seb"),
   L("Orange", "ಕಿತ್ತಳೆ", "kittale", "santra", "orange|santra"),
@@ -262,4 +292,5 @@ export const MASTER_CATALOG: CatalogItem[] = [
   L("Papaya", "ಪರಂಗಿ ಹಣ್ಣು", "parangi hannu", "papita", "papaya|papita"),
   L("Watermelon", "ಕಲ್ಲಂಗಡಿ", "kallangadi", "tarbooz", "watermelon|tarbuj"),
   L("Guava", "ಸೀಬೆ ಹಣ್ಣು", "seebe hannu", "amrood", "seebe|peru|guava"),
+  ]),
 ];

@@ -1,3 +1,5 @@
+import type { ShopType } from "../data/packs";
+
 export type Unit = "kg" | "litre";
 
 export interface Variant {
@@ -87,9 +89,9 @@ export interface Settings {
   shopName: string;
   upiId: string;
   ownerPin: string;
-  /** Always listening; "Hey Lekka" starts a bill. Off = tap the orb. */
+  /** Always listening; "Hey Nova" starts a bill. Off = tap the orb. */
   wakeWord: boolean;
-  /** Open a bill by itself when an item is clearly said (no "Hey Lekka" needed) */
+  /** Open a bill by itself when an item is clearly said (no "Hey Nova" needed) */
   autoStart: boolean;
   speakTotal: boolean;
   beep: boolean;
@@ -98,4 +100,17 @@ export interface Settings {
   saveAudio: boolean;
   lang: string;
   setupDone: boolean;
+  /** Back up bills, credit, customers and items online (Firestore) when signed in */
+  cloudBackup: boolean;
+  /** What the shop is (grocery, veg hotel…): decides which ready lists it picks items from. */
+  shopTypes: ShopType[];
+  /** Hotels: extra charge for parcel (take-away). Missing = no parcel charge. See parcel.ts */
+  parcel?: ParcelSetting;
+}
+
+/** off: no parcel charge · bill: one charge per bill · plate: a charge per plate/cup */
+export interface ParcelSetting {
+  mode: "off" | "bill" | "plate";
+  /** ₹ per bill or per plate */
+  charge: number;
 }

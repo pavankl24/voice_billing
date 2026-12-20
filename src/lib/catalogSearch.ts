@@ -87,6 +87,25 @@ export function searchCatalog(query: string, limit = 5, skip?: (c: CatalogItem) 
 }
 
 /**
+ * The same matching over any list of common items (a shop-type pack, for the
+ * starter-pack picker and "add while billing"), best first.
+ */
+export function searchItems<T extends CatalogItem>(
+  query: string,
+  items: readonly T[],
+  { limit = 20, min = MIN, skip }: { limit?: number; min?: number; skip?: (c: T) => boolean } = {},
+): Hit<T>[] {
+  const q = queryForms(query);
+  if (!q.length) return [];
+  return items
+    .filter((c) => !skip?.(c))
+    .map((item) => ({ item, score: best(q, itemKeys(item)) }))
+    .filter((h) => h.score >= min)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit);
+}
+
+/**
  * Items already in this shop's list that sound like the query. Stricter than
  * suggestions: "already in your shop" must not show onion for "bellulli".
  */
