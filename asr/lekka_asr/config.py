@@ -22,11 +22,19 @@ def default_model() -> str:
 
 LANGS = ("kn", "hi", "en")
 
+# Sites allowed to call the server from a browser. "*" in an entry stands for any
+# run of letters, digits, dots and dashes (e.g. Cloudflare's per-version preview addresses).
 DEFAULT_ORIGINS = (
     "http://localhost:5180",
     "https://localhost:5180",
     "http://127.0.0.1:5180",
+    "http://localhost:5181",
+    "https://localhost:5181",
+    "http://127.0.0.1:5181",
+    "https://localhost",  # the Android app's web view
+    "capacitor://localhost",  # an iPhone app, if there is one later
     "https://lekka-voice-billing.pavankl275.workers.dev",
+    "https://*-lekka-voice-billing.pavankl275.workers.dev",
 )
 
 

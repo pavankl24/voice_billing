@@ -86,6 +86,7 @@ export const engine = new VoiceEngine(
     onStable: (text, session) => actEarly(text, session),
     onInterim: (text) => emit({ interim: text }),
     onStatus: (status, error) => emit({ status, error }),
+    onNotice: (text) => toast({ kind: "info", text }),
     // Use words early unless the phrase is clearly unfinished ("eradu kg …", "ondu …").
     canSettle: (text) => {
       if (context === "add") return true;

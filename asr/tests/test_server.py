@@ -125,3 +125,61 @@ def test_audio_is_cleaned_before_the_engine(make, tone):
     engine.transcribe = lambda wav, lang, hints: seen.setdefault("wav", wav) is not None and Result("", lang, None, 1, 0, "fake")
     client.post("/transcribe", content=tone(1.0, amp=0.01))
     assert np.sqrt(np.mean(seen["wav"] ** 2)) > 0.05  # quiet phone audio was levelled
+
+
+def test_the_apps_request_shape(make, tone):
+    """What src/lib/serverSpeech.ts sends: a multipart form with a 16 kHz WAV named
+    'audio', 'lang' and comma-separated 'hints' (item names first), no Content-Type
+    preflight, from a browser origin."""
+    client, engine = make()
+    r = client.post(
+        "/transcribe",
+        files={"audio": ("phrase.wav", tone(0.8), "audio/wav")},
+        data={"lang": "kn", "hints": "ತೊಗರಿ ಬೇಳೆ,togari bele,ಸಕ್ಕರೆ,ಕೆಜಿ"},
+        headers={"Origin": "http://localhost:5180"},
+    )
+    assert r.status_code == 200, r.text
+    assert r.headers["access-control-allow-origin"] == "http://localhost:5180"
+    body = r.json()
+    assert body["text"] and "ignored" not in body
+    size, lang, hints = engine.calls[0]
+    assert abs(size - 0.8 * 16000) < 50 and lang == "kn"
+    assert hints == ["ತೊಗರಿ ಬೇಳೆ", "togari bele", "ಸಕ್ಕರೆ", "ಕೆಜಿ"]
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "http://localhost:5181",
+        "https://localhost:5181",
+        "https://localhost",
+        "capacitor://localhost",
+        "https://1a2b3c4d-lekka-voice-billing.pavankl275.workers.dev",
+    ],
+)
+def test_cors_allows_the_apps_other_addresses(make, origin):
+    client, _ = make()
+    r = client.options("/transcribe", headers={"Origin": origin, "Access-Control-Request-Method": "POST"})
+    assert r.status_code == 204 and r.headers["access-control-allow-origin"] == origin
+
+
+@pytest.mark.parametrize(
+    "origin",
+    ["https://evil.example/-lekka-voice-billing.pavankl275.workers.dev", "https://x-lekka-voice-billing.pavankl275.workers.dev.evil.example"],
+)
+def test_cors_wildcard_stays_inside_the_apps_domain(make, origin):
+    client, _ = make()
+    r = client.options("/transcribe", headers={"Origin": origin, "Access-Control-Request-Method": "POST"})
+    assert r.status_code == 403
+
+
+class BrokenGuard:
+    def check(self, wav, name):
+        raise OSError("voice profile unreadable")
+
+
+def test_a_broken_voice_check_does_not_block_transcription(make, tone):
+    client, engine = make(guard=BrokenGuard())
+    r = client.post("/transcribe", files={"audio": ("phrase.wav", tone(0.5), "audio/wav")}, data={"lang": "kn"})
+    assert r.status_code == 200 and r.json()["text"]
+    assert len(engine.calls) == 1

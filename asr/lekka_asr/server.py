@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import hmac
 import logging
+import re
 import time
 
 from fastapi import FastAPI, Request
@@ -33,6 +34,16 @@ def _error(status: int, message: str) -> JSONResponse:
     return JSONResponse({"error": message}, status_code=status)
 
 
+def origin_matcher(origins: tuple[str, ...]):
+    """-> is_allowed(origin). Exact entries, "*" for any origin, or "*" inside an entry
+    for one run of letters, digits, dots and dashes (never "/" or ":")."""
+    if "*" in origins:
+        return lambda origin: True
+    exact = {o for o in origins if "*" not in o}
+    patterns = [re.compile("^" + "[A-Za-z0-9.-]+".join(re.escape(p) for p in o.split("*")) + "$") for o in origins if "*" in o]
+    return lambda origin: origin in exact or any(p.match(origin) for p in patterns)
+
+
 def create_app(settings: Settings | None = None, engine: Engine | None = None, guard: VoiceGuard | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     engine = engine or make_engine(settings)
@@ -47,11 +58,12 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None, g
     app.state.settings = settings
     app.state.engine = engine
     busy = asyncio.Semaphore(settings.workers)
+    origin_allowed = origin_matcher(settings.origins)
 
     @app.middleware("http")
     async def cors(request: Request, call_next):
         origin = request.headers.get("origin")
-        allowed = origin is not None and ("*" in settings.origins or origin in settings.origins)
+        allowed = origin is not None and origin_allowed(origin)
         if request.method == "OPTIONS" and request.headers.get("access-control-request-method"):
             if not allowed:
                 return Response(status_code=403)
@@ -122,7 +134,11 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None, g
         t = time.perf_counter()
         speaker = None
         if guard is not None and params.get("voice", "check") != "off":
-            speaker = await run_in_threadpool(guard.check, wav, params.get("name") or "shopkeeper")
+            try:
+                speaker = await run_in_threadpool(guard.check, wav, params.get("name") or "shopkeeper")
+            except Exception:  # an unreadable voice profile or model must not stop billing
+                log.exception("voice check failed; transcribing without it")
+                speaker = None
             if speaker is not None and speaker.verdict == "other":
                 # a customer, a helper or the TV: don't even transcribe it
                 ms = (time.perf_counter() - t) * 1000

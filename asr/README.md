@@ -16,8 +16,7 @@ bill lines from it, exactly as it does with Chrome's recogniser today.
 | Privacy | audio is decoded in memory and never written to disk; the log has timings only, never audio or text |
 
 **Status:** the server, its tests and the training scripts are done, and the
-Kannada model is converted on this PC (248 MB). Not done yet: the app doesn't call
-this server (see "Connect the app"), and on a real shopkeeper's voice the Kannada
+Kannada model is converted on this PC (248 MB). Not done yet: on a real shopkeeper's voice the Kannada
 model **isn't accurate enough yet** (below); `voice_check.py` scores recordings of
 `voice-tests/SCRIPT.md` line by line once there are some.
 
@@ -97,7 +96,7 @@ It listens on `http://127.0.0.1:8765`. Settings (environment variables, all opti
 | `LEKKA_ASR_COMPUTE` | `default` (int8 on CPU) | e.g. `int8_float16` on the GPU |
 | `LEKKA_ASR_HOST`, `LEKKA_ASR_PORT` | `127.0.0.1`, `8765` | |
 | `LEKKA_ASR_TOKEN` | none | shared secret; **required** when the host isn't 127.0.0.1 |
-| `LEKKA_ASR_ORIGINS` | localhost:5180 and the live app | sites allowed to call it from a browser |
+| `LEKKA_ASR_ORIGINS` | localhost:5180/5181, the Android web view and the live app (with its preview addresses) | sites allowed to call it from a browser; `*` inside an entry matches one run of letters, digits, dots and dashes |
 | `LEKKA_ASR_WORKERS` | `1` | sentences transcribed at the same time |
 
 Try it with a recording: `asr\.venv\Scripts\python asr\client.py some.m4a --hints "akki,sakkare"`.
@@ -159,23 +158,19 @@ test decides whether 0.30 is the right line.
 app). Chrome's recogniser never gives the app the audio, so the website can't
 check who is speaking.
 
-## Connect the app (not done)
+## Connect the app
 
-The app needs a recogniser that records each sentence with `MediaRecorder` and
-posts it here, next to the Chrome one in `src/lib/voice.ts`:
+Done in `src/lib/serverSpeech.ts`. The browser app uses this server wherever the
+browser can't recognise speech itself: Brave (blocks Google's speech service),
+Firefox (has none), Chrome/Edge on iPhone, and any browser whose speech service
+fails twice in a row while online. The Android app keeps Android's own recogniser.
+Set the address in `.env` and rebuild: `VITE_ASR_URL=http://localhost:8765`
+(plus `VITE_ASR_TOKEN=` if the server has a token).
 
-```ts
-const form = new FormData();
-form.append("audio", blob, "s.webm");
-form.append("lang", "kn");
-form.append("hints", products.map((p) => p.name).join(","));
-const r = await fetch(`${ASR_URL}/transcribe`, { method: "POST", body: form, headers: { Authorization: `Bearer ${token}` } });
-const { text } = await r.json(); // → understand(text, catalog) as today
-```
-
-Then call `saveAudioClip(text, blob)` when "Save voice clips" is on. **The clip's
-`text` must be the words that were said** (the recogniser's text, as the
-shopkeeper corrected it), not the bill lines: fine-tuning learns sound → words.
+The app keeps the microphone open, cuts phrases at 0.7 s pauses (blips under
+0.3 s are dropped, phrases are cut at 12 s), and posts each phrase as a 16 kHz
+mono WAV form (`audio`, `lang`, `hints` with item names first). Audio is never
+stored. Saving voice clips for training from this path is not wired yet.
 
 Phones: the live app is HTTPS, so it can't call `http://` on the shop's network
 (browsers block it). Give the server an HTTPS address, for example a Cloudflare

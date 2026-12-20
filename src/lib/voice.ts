@@ -5,6 +5,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { STABLE_MS } from "./earlyCommit";
 import { isNativeApp, NativeRecognition } from "./nativeSpeech";
+import { ServerRecognition, serverSpeechAvailable } from "./serverSpeech";
 
 type Rec = any;
 
@@ -25,6 +26,8 @@ export interface VoiceCallbacks {
    * the phrase is clearly unfinished, e.g. it ends in "eradu kg".)
    */
   canSettle?: (text: string) => boolean;
+  /** a one-off note for the shopkeeper (e.g. voice moved to Opeska's own speech server) */
+  onNotice?: (message: string) => void;
 }
 
 /**
@@ -40,13 +43,34 @@ const RESTART_MS = isNativeApp ? 0 : 60;
 const DEV = Boolean(import.meta.env?.DEV);
 
 // In the Android app, Android's own recogniser stands in for the browser's (nativeSpeech.ts).
-const SR: any = isNativeApp
-  ? NativeRecognition
-  : typeof window !== "undefined"
+const WebSR: any =
+  !isNativeApp && typeof window !== "undefined"
     ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
     : undefined;
 
-export const speechSupported = Boolean(SR);
+/**
+ * Which recogniser turns speech into text:
+ * native  — the Android app: Android's own recogniser
+ * browser — the browser's built-in one (Chrome, Edge, Safari: Google's / Apple's service)
+ * server  — Opeska's own speech server (serverSpeech.ts), where the browser has none or it is blocked
+ * none    — no way to hear here (the app explains and offers typing)
+ */
+export type SpeechEngineKind = "native" | "browser" | "server" | "none";
+
+export function chooseEngine(o: { native: boolean; webSpeech: boolean; brave: boolean; server: boolean; webFailed?: boolean }): SpeechEngineKind {
+  if (o.native) return "native";
+  if (o.webSpeech && !o.brave && !o.webFailed) return "browser";
+  if (o.server) return "server";
+  // Brave without a speech server: try anyway (and explain when it fails, as before)
+  return o.webSpeech ? "browser" : "none";
+}
+
+/** The browser's service failed this many times in a row while online: use the speech server instead. */
+export const WEB_FAILURES_TO_SWITCH = 2;
+
+export function shouldSwitchToServer(failuresInARow: number, online: boolean, server: boolean): boolean {
+  return server && online && failuresInARow >= WEB_FAILURES_TO_SWITCH;
+}
 
 const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
 /** iPhone / iPad: every browser there is Safari underneath; only Safari itself has speech recognition. */
@@ -58,6 +82,21 @@ export const isIOS = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && typ
  */
 export const isBrave = !isNativeApp && typeof navigator !== "undefined" && "brave" in navigator;
 const BRAVE_MESSAGE = "Brave blocks the speech service that voice needs. Open Opeska in Chrome or Edge for voice. You can type or scan here.";
+
+let engineKind: SpeechEngineKind = chooseEngine({ native: isNativeApp, webSpeech: Boolean(WebSR), brave: isBrave, server: serverSpeechAvailable });
+
+/** The recogniser in use right now (it can change once: browser → server, when the browser's service fails). */
+export function speechEngine(): SpeechEngineKind {
+  return engineKind;
+}
+
+export const speechSupported = engineKind !== "none";
+
+function recogniserClass(): any {
+  return engineKind === "native" ? NativeRecognition : engineKind === "server" ? ServerRecognition : WebSR;
+}
+
+const SERVER_NOTICE = "Using Opeska's own speech server";
 
 /** Firefox (and some others) have no speech recognition at all: say so plainly. */
 export const noSpeechMessage = isIOS
@@ -103,6 +142,8 @@ export class VoiceEngine {
   private nextSpawnAt = 0;
   /** the same hard error ("network", "audio-capture") in a row */
   private badErrors = 0;
+  /** the browser's speech service failed ("network" / "service-not-allowed") this many times in a row */
+  private webFailures = 0;
   private log: { at: number; text: string }[] = [];
   private hints: string[] = [];
   private sessionNo = 0;
@@ -146,7 +187,7 @@ export class VoiceEngine {
 
   async start() {
     if (this.want) return;
-    if (!SR) {
+    if (engineKind === "none") {
       // Don't show "Listening…" when nothing can ever be heard.
       this.note("this browser has no speech recognition");
       this.cb.onStatus("error", noSpeechMessage);
@@ -220,13 +261,15 @@ export class VoiceEngine {
   }
 
   private spawn() {
+    const kind = engineKind;
+    const SR = recogniserClass();
     const rec: Rec = new SR();
     const session = ++this.sessionNo;
     let stableTimer: number | undefined;
     let stableSent = "";
     let speechEndAt = 0;
     let lastChangeAt = 0;
-    if (isNativeApp && this.hints.length) rec.biasing = this.hints;
+    if (kind !== "browser" && this.hints.length) rec.biasing = this.hints;
     // Words heard but not yet confirmed. On phones the recogniser sometimes
     // closes without confirming the last phrase; then these words were lost and
     // the shopkeeper had to say it twice. Now they are used when it closes.
@@ -256,6 +299,7 @@ export class VoiceEngine {
     rec.onresult = (e: any) => {
       if (settled) return;
       clearTimeout(settleTimer);
+      this.webFailures = 0;
       if (this.badErrors) {
         this.badErrors = 0;
         this.cb.onStatus("listening"); // working again: clear the warning
@@ -312,6 +356,20 @@ export class VoiceEngine {
     };
     rec.onerror = (e: any) => {
       if (e.error !== "no-speech" && e.error !== "aborted") this.note(`error: ${e.error}`);
+      if (kind === "browser" && (e.error === "network" || e.error === "service-not-allowed") && serverSpeechAvailable) {
+        // Brave-like browsers block the speech service: after two failures in a row while
+        // online, use Opeska's own speech server for the rest of this visit.
+        const online = typeof navigator === "undefined" || navigator.onLine !== false;
+        if (shouldSwitchToServer(++this.webFailures, online, serverSpeechAvailable)) {
+          engineKind = "server";
+          this.badErrors = 0;
+          this.note("browser speech service failing · switched to Opeska's speech server");
+          this.cb.onStatus("listening");
+          this.cb.onNotice?.(SERVER_NOTICE);
+          return; // onend starts the next recogniser: the server one
+        }
+        if (online && e.error === "service-not-allowed") return; // once more before switching
+      }
       if (e.error === "network" || e.error === "audio-capture") {
         // keep retrying, but tell the shopkeeper why nothing is heard
         if (++this.badErrors >= 2) {
@@ -319,7 +377,9 @@ export class VoiceEngine {
             "error",
             e.error !== "network"
               ? "No microphone found. Check the mic or earbuds."
-              : isBrave
+              : kind === "server"
+                ? "Can't reach Opeska's speech server. Type or scan meanwhile; voice comes back by itself."
+                : isBrave
                 ? BRAVE_MESSAGE
                 : typeof navigator !== "undefined" && navigator.onLine === false
                   ? "No internet — Kannada voice needs internet. Type or scan meanwhile."
