@@ -32,6 +32,11 @@ if (firebaseReady) {
   auth.languageCode = "kn";
 }
 
+/** The Firebase app (sign-in and the online backup), or undefined without keys. */
+export function firebaseApp(): FirebaseApp | undefined {
+  return app;
+}
+
 export interface User {
   uid: string;
   name: string;
@@ -49,7 +54,7 @@ interface AuthCtx {
 }
 
 const Ctx = createContext<AuthCtx | null>(null);
-const DEMO_KEY = "lekka-demo-user";
+const DEMO_KEY = "lekka-demo-user"; // old name kept so saved data still loads
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(() => {
