@@ -38,7 +38,7 @@ HINTS = [
 
 
 def script_lines() -> dict[str, tuple[str, str]]:
-    """'01' -> (what to say, what Lekka should do), from voice-tests/SCRIPT.md."""
+    """'01' -> (what to say, what Opeska should do), from voice-tests/SCRIPT.md."""
     out = {}
     for line in (REPO / "voice-tests" / "SCRIPT.md").read_text(encoding="utf-8").splitlines():
         m = ROW_RE.match(line)
@@ -89,7 +89,7 @@ def main() -> None:
     keys_hyp = sound_keys([x[4] for x in rows])
     for (name, _, num, ref, hyp, should, ms, secs), kr, kh in zip(rows, keys_ref, keys_hyp):
         mark = "OK " if kr == kh else ("-- " if int(num) >= 41 and int(num) <= 45 and not hyp else "XX ")
-        print(f"{mark}{name:<14} {ms:5.0f} ms  said : {ref}\n{'':24}heard: {hyp}\n{'':24}(Lekka should: {should})")
+        print(f"{mark}{name:<14} {ms:5.0f} ms  said : {ref}\n{'':24}heard: {hyp}\n{'':24}(Opeska should: {should})")
 
     def part(sel):
         sub = [x for x in rows if sel(x)]

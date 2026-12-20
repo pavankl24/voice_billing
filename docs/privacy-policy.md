@@ -2,32 +2,46 @@
 > Fill in every `[bracketed]` item, check each statement against the released app, and host the final
 > version at a public URL (Google Play needs a link to it in the store listing and inside the app).
 
-# Lekka — Privacy Policy
+# Opeska — Privacy Policy
 
-**App:** Lekka (Android package `in.lekka.app`) — Kannada voice billing for kirana shops
+**App:** Opeska (Android package `in.lekka.app`) — Kannada voice billing for kirana shops
 **Developer:** [developer / business name]
 **Contact:** [contact email]
 **Last updated:** [date]
 
-Lekka is a billing and khata (credit) app for shopkeepers. This policy explains what information the
-app handles, where it is kept, and the choices you have. In short: **your shop's data stays on your
-phone**. We do not show ads, we do not sell data, and the app has no analytics or tracking tools.
+Opeska is a billing and khata (credit) app for shopkeepers. This policy explains what information the
+app handles, where it is kept, and the choices you have. In short: **your shop's data is kept on your
+phone and, if you sign in, backed up to your own private online account that only you can open**. We
+do not show ads, we do not sell data, and the app has no analytics or tracking tools.
 
 ## 1. Information stored on your phone
 
-When you use Lekka, the following is saved **on your phone only** (in the app's local browser
-storage / IndexedDB):
+When you use Opeska, the following is saved **on your phone** (in the app's storage, IndexedDB):
 
 - bills, items and prices;
 - your customers' names and phone numbers, as you enter them;
 - khata (credit) balances.
 
-This data is not uploaded to us. If you uninstall the app or clear its data, it is deleted from the
-phone, so keep your own backups if you need them.
+Without sign-in (or with cloud backup turned off) this data never leaves the phone. If you uninstall
+the app or clear its data, it is deleted from the phone.
+
+## 1a. Cloud backup (when signed in)
+
+When you sign in, Opeska backs up the data listed above (bills, items and prices, customers' names and
+phone numbers, khata balances) and the shop settings (shop name, UPI ID) to **Google Cloud Firestore**,
+a Firebase database service, so that it is not lost with the phone and comes back when you sign in on
+another phone. Your owner PIN, voice recordings, voiceprints and learning data are **not** backed up.
+
+- The backup is stored under your own account. Security rules allow **only you, signed in**, to read
+  or change it; other Opeska users cannot see it.
+- Data is encrypted in transit (HTTPS) and at rest by Google Cloud.
+- You can turn cloud backup off at any time in Settings → Account → Cloud backup. To delete the backup,
+  [describe how: in-app option / web page / email to [contact email]].
+- Data location: [Firestore region chosen when the project is created, e.g. asia-south1 (Mumbai)].
 
 ## 2. Optional sign-in
 
-You can use Lekka without signing in. If you choose to sign in, sign-in is handled by **Firebase
+You can use Opeska without signing in. If you choose to sign in, sign-in is handled by **Firebase
 Authentication**, a Google service, using either:
 
 - your **Google account**, or
@@ -42,13 +56,13 @@ To delete your sign-in account, [describe how: in-app option / web page / email 
 
 ## 3. Microphone and voice billing
 
-Lekka uses the microphone **only for voice billing, and only while the app is open** and you are
+Opeska uses the microphone **only for voice billing, and only while the app is open** and you are
 using it.
 
 - **Speech recognition on the phone.** Your speech is turned into text by your phone's speech
   recogniser. On Android this is normally Google's speech service, and its handling of audio is
-  governed by the [Google Privacy Policy](https://policies.google.com/privacy), not by Lekka.
-- **Optional Lekka speech server.** A shop can choose to run Lekka's own speech server on the shop's
+  governed by the [Google Privacy Policy](https://policies.google.com/privacy), not by Opeska.
+- **Optional Opeska speech server.** A shop can choose to run Opeska's own speech server on the shop's
   own computer. In that case the audio is sent to that computer, processed in memory and **not
   stored**.
 
@@ -61,14 +75,14 @@ setting off at any time.
 
 ## 5. Optional shopkeeper voice set-up (voiceprint)
 
-If you set up your voice, Lekka creates a **voiceprint**: a set of numbers calculated from the
+If you set up your voice, Opeska creates a **voiceprint**: a set of numbers calculated from the
 shopkeeper's voice. It is **not an audio recording**. It is used so that the app listens to the
 shopkeeper and ignores customers' voices. The voiceprint is stored **only on the shop's own device or
 the shop's own speech server**, and you can delete it at any time.
 
 ## 6. Learning data
 
-To get better at understanding your shop, Lekka keeps the sentences it heard and the corrections you
+To get better at understanding your shop, Opeska keeps the sentences it heard and the corrections you
 made **on your phone**. This learning data is only exported if the shopkeeper chooses to export it.
 
 ## 7. Camera and barcodes
@@ -80,7 +94,7 @@ has its own [privacy policy](https://world.openfoodfacts.org/privacy).
 
 ## 8. Sending bills to customers
 
-You can send a bill to a customer by **SMS or WhatsApp**. Lekka opens your phone's own SMS or WhatsApp
+You can send a bill to a customer by **SMS or WhatsApp**. Opeska opens your phone's own SMS or WhatsApp
 app with the bill text ready; the message is only sent when you send it from that app. The customer's
 phone number and the bill text are then handled by your SMS provider or WhatsApp under their own
 policies.
@@ -97,20 +111,21 @@ policies.
 | --- | --- |
 | Microphone (`RECORD_AUDIO`) | Voice billing while the app is open |
 | Camera (`CAMERA`) | Scanning product barcodes |
-| Internet | Optional sign-in, speech recognition, barcode lookups, optional shop speech server |
+| Internet | Optional sign-in and cloud backup, speech recognition, barcode lookups, optional shop speech server |
 
 You can refuse or withdraw the microphone and camera permissions in Android Settings; the rest of the
 app keeps working (you can type bills instead).
 
 ## 11. Customers' information
 
-Shopkeepers enter their customers' names, phone numbers and khata balances into Lekka. This
-information stays on the shopkeeper's phone (see section 1). Shopkeepers are responsible for using
+Shopkeepers enter their customers' names, phone numbers and khata balances into Opeska. This
+information is kept on the shopkeeper's phone and, if the shopkeeper signs in, in the shopkeeper's
+private cloud backup (see sections 1 and 1a). Shopkeepers are responsible for using
 their customers' information fairly and with their customers' knowledge.
 
 ## 12. Children
 
-[Confirm: Lekka is a tool for shopkeepers and is not directed at children.]
+[Confirm: Opeska is a tool for shopkeepers and is not directed at children.]
 
 ## 13. Changes to this policy
 

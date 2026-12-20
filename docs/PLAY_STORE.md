@@ -1,7 +1,7 @@
-# Publishing Lekka on Google Play — checklist
+# Publishing Opeska on Google Play — checklist
 
-Lekka is a React/Vite web app wrapped with **Capacitor 9.2** (`android/`, package `in.lekka.app`, name
-"Lekka"). This list is what has to happen before it can go live on Google Play. Rules were checked
+Opeska is a React/Vite web app wrapped with **Capacitor 9.2** (`android/`, package `in.lekka.app`, name
+"Opeska"). This list is what has to happen before it can go live on Google Play. Rules were checked
 against Google's pages in December 2026 (links at each step and in [Sources](#sources)). Re-check them
 before you submit, because Google changes these rules often.
 
@@ -26,7 +26,7 @@ Legend: **[Owner]** = only the account owner can do it (identity, payment, keys)
    challenge. It may also need `localhost` to stay in Firebase *Authorized domains*. Test it on a
    real phone. The safer fix is the same native plugin (`signInWithPhoneNumber()` there uses the native
    SDK and Play Integrity instead of web reCAPTCHA), which also needs the SHA fingerprints above.
-3. **No account deletion.** Lekka lets users create a Firebase account (Google or phone sign-in) but
+3. **No account deletion.** Opeska lets users create a Firebase account (Google or phone sign-in) but
    only offers "Sign out". Google Play requires apps that let users create accounts to offer (a)
    a way **inside the app** to request deletion of the account and its data, and (b) a **web page**
    where people can request deletion even after uninstalling ([Play account deletion][acct-del]).
@@ -130,32 +130,32 @@ today's sales summary; (6) the item/price list. Use made-up customer names and n
 
 ### English
 
-- **App name (≤30):** `Lekka - Kannada Voice Billing`
+- **App name (≤30):** `Opeska - Kannada Voice Billing`
 - **Short description (≤80):** `Speak in Kannada, get the bill. Voice billing and khata for kirana shops.`
 - **Full description:**
 
-  > Lekka (ಲೆಕ್ಕ) is a billing app for kirana and small shops in Karnataka. Just say the items in
-  > Kannada, like "ಎರಡು ಕೆಜಿ ಅಕ್ಕಿ, ಒಂದು ಲೀಟರ್ ಹಾಲು", and Lekka writes the bill for you.
+  > Opeska is a billing app for kirana and small shops in Karnataka. Just say the items in
+  > Kannada, like "ಎರಡು ಕೆಜಿ ಅಕ್ಕಿ, ಒಂದು ಲೀಟರ್ ಹಾಲು", and Opeska writes the bill for you.
   >
   > • Voice billing in Kannada. Speak naturally and the items, quantities and prices are added.
   > • Khata (credit) book. Keep track of what each customer owes, and send them a reminder.
   > • Send bills by SMS or WhatsApp straight from your phone.
   > • Barcode scanning with the camera to add packaged products quickly.
-  > • Learns your shop. Your corrections help Lekka understand your items and your way of speaking.
+  > • Learns your shop. Your corrections help Opeska understand your items and your way of speaking.
   > • Works without signing in. Your bills, customers and khata stay on your phone.
   > • No ads. We don't sell your data and there are no trackers.
   >
-  > Optional: shops can run Lekka's own speech server on their own computer, and set up the
+  > Optional: shops can run Opeska's own speech server on their own computer, and set up the
   > shopkeeper's voice so that customers' voices are ignored.
 
 ### ಕನ್ನಡ (Kannada) — have a native speaker review before publishing
 
-- **ಹೆಸರು (≤30):** `ಲೆಕ್ಕ - ಕನ್ನಡ ಧ್ವನಿ ಬಿಲ್ಲಿಂಗ್`
+- **ಹೆಸರು (≤30):** `ಒಪೆಸ್ಕಾ - ಕನ್ನಡ ಧ್ವನಿ ಬಿಲ್ಲಿಂಗ್`
 - **ಚಿಕ್ಕ ವಿವರಣೆ (≤80):** `ಕನ್ನಡದಲ್ಲಿ ಮಾತಾಡಿ, ಬಿಲ್ ರೆಡಿ. ಕಿರಾಣಿ ಅಂಗಡಿಗೆ ಧ್ವನಿ ಬಿಲ್ಲಿಂಗ್ ಮತ್ತು ಖಾತೆ ಲೆಕ್ಕ.`
 - **ಪೂರ್ಣ ವಿವರಣೆ:**
 
-  > ಲೆಕ್ಕ – ಕರ್ನಾಟಕದ ಕಿರಾಣಿ ಮತ್ತು ಸಣ್ಣ ಅಂಗಡಿಗಳಿಗಾಗಿ ಬಿಲ್ಲಿಂಗ್ ಆ್ಯಪ್. "ಎರಡು ಕೆಜಿ ಅಕ್ಕಿ, ಒಂದು ಲೀಟರ್
-  > ಹಾಲು" ಅಂತ ಕನ್ನಡದಲ್ಲಿ ಹೇಳಿ, ಲೆಕ್ಕ ನಿಮ್ಮ ಬಿಲ್ ಬರೆಯುತ್ತೆ.
+  > ಒಪೆಸ್ಕಾ – ಕರ್ನಾಟಕದ ಕಿರಾಣಿ ಮತ್ತು ಸಣ್ಣ ಅಂಗಡಿಗಳಿಗಾಗಿ ಬಿಲ್ಲಿಂಗ್ ಆ್ಯಪ್. "ಎರಡು ಕೆಜಿ ಅಕ್ಕಿ, ಒಂದು ಲೀಟರ್
+  > ಹಾಲು" ಅಂತ ಕನ್ನಡದಲ್ಲಿ ಹೇಳಿ, ಒಪೆಸ್ಕಾ ನಿಮ್ಮ ಬಿಲ್ ಬರೆಯುತ್ತೆ.
   >
   > • ಕನ್ನಡದಲ್ಲಿ ಧ್ವನಿ ಬಿಲ್ಲಿಂಗ್ – ಸಹಜವಾಗಿ ಮಾತಾಡಿ; ಸಾಮಾನು, ಪ್ರಮಾಣ, ಬೆಲೆ ತಾನಾಗಿ ಸೇರುತ್ತವೆ.
   > • ಖಾತೆ ಪುಸ್ತಕ – ಯಾವ ಗಿರಾಕಿ ಎಷ್ಟು ಬಾಕಿ ಕೊಡಬೇಕು ಅಂತ ನೋಡಿ, ನೆನಪಿನ ಸಂದೇಶ ಕಳುಹಿಸಿ.
@@ -165,7 +165,7 @@ today's sales summary; (6) the item/price list. Use made-up customer names and n
   > • ಲಾಗಿನ್ ಇಲ್ಲದೆಯೂ ಬಳಸಿ – ಬಿಲ್, ಗಿರಾಕಿಗಳು, ಖಾತೆ ಎಲ್ಲಾ ನಿಮ್ಮ ಫೋನಿನಲ್ಲೇ ಇರುತ್ತವೆ.
   > • ಜಾಹೀರಾತು ಇಲ್ಲ, ನಿಮ್ಮ ಮಾಹಿತಿಯನ್ನು ಮಾರುವುದಿಲ್ಲ, ಟ್ರ್ಯಾಕರ್‌ಗಳಿಲ್ಲ.
   >
-  > ಐಚ್ಛಿಕ: ಅಂಗಡಿಯ ಸ್ವಂತ ಕಂಪ್ಯೂಟರ್‌ನಲ್ಲಿ ಲೆಕ್ಕದ ಸ್ಪೀಚ್ ಸರ್ವರ್ ನಡೆಸಬಹುದು; ಅಂಗಡಿಯವರ ಧ್ವನಿಯನ್ನು
+  > ಐಚ್ಛಿಕ: ಅಂಗಡಿಯ ಸ್ವಂತ ಕಂಪ್ಯೂಟರ್‌ನಲ್ಲಿ ಒಪೆಸ್ಕಾದ ಸ್ಪೀಚ್ ಸರ್ವರ್ ನಡೆಸಬಹುದು; ಅಂಗಡಿಯವರ ಧ್ವನಿಯನ್ನು
   > ನೋಂದಾಯಿಸಿದರೆ ಗಿರಾಕಿಗಳ ಮಾತನ್ನು ಬಿಟ್ಟುಬಿಡುತ್ತೆ.
 
 Add Kannada as a listing language in Play Console (*Grow users → Store presence → Main store listing →
@@ -185,7 +185,7 @@ Manage translations*, language **Kannada – kn-IN**).
       location: No. You should get the lowest rating (Everyone / 3+).
 - [ ] **Data safety:** see section 7.
 - [ ] **Financial features declaration:** every app has to fill this in, even with no financial
-      features ([financial features][fin-decl]). Lekka keeps bills and khata and can make UPI
+      features ([financial features][fin-decl]). Opeska keeps bills and khata and can make UPI
       payment links/QR codes, but it doesn't move money, lend or process payments. The owner should
       read the options and decide (probably "none of these" / not a financial-services app).
 - [ ] Government app: No. News app: No. Health app: No. COVID: No.
@@ -226,7 +226,7 @@ is not "sharing". **Ephemeral** means kept in memory only and thrown away after 
 | Personal info → **Phone number** | Phone-OTP sign-in (Firebase Auth) | Yes | No (Firebase = service provider) | Optional | No | Account management |
 | Personal info → **Email address**, **Name** | Google sign-in (Firebase Auth) | Yes | No | Optional | No | Account management |
 | Personal info → **User IDs** | Firebase user ID | Yes | No | Optional | No | Account management |
-| Audio → **Voice or sound recordings** | Speech sent to the phone's speech recogniser (Google) or the shop's own Lekka speech server | Yes (to be safe) | No | Optional (bills can be typed) | **Yes**, processed in memory | App functionality |
+| Audio → **Voice or sound recordings** | Speech sent to the phone's speech recogniser (Google) or the shop's own Opeska speech server | Yes (to be safe) | No | Optional (bills can be typed) | **Yes**, processed in memory | App functionality |
 | Device or other IDs / IP address | Firebase Auth collects IP and user agent to prevent abuse ([Firebase disclosure][fb-disclosure]) | Follow Firebase's guidance | No | Optional | No | Fraud prevention, security; Account management |
 | Customers' **names and phone numbers**, bills, prices, khata balances | Typed by the shopkeeper | **No**, stored on the device only | No (SMS/WhatsApp sending is started by the user) | — | — | — |
 | Saved voice clips + corrected text ("Save voice clips", off by default) | On the device | **No** while on the phone. See the note below about export. | — | Optional | — | — |
@@ -242,7 +242,7 @@ Notes:
   declare it as collected, optional, purpose *App functionality*, and explain it in the app before
   the export.
 - The audio row is cautious. If the owner decides that recognition by the Android system service
-  isn't collection by Lekka, it can stay declared just for the shop speech server.
+  isn't collection by Opeska, it can stay declared just for the shop speech server.
 - No data is used for advertising, sold, or used for tracking.
 
 ## 8. Permissions — justification
@@ -254,7 +254,7 @@ explanation first.
 
 | Permission | Justification (for the listing, the in-app explanation and reviewers) |
 | --- | --- |
-| `RECORD_AUDIO` | Core feature: the shopkeeper says bill items in Kannada. Used only while the app is open and the mic button is active. Audio goes to the phone's speech recogniser or the shop's own Lekka server, and is not stored unless "Save voice clips" is turned on (kept on the phone). |
+| `RECORD_AUDIO` | Core feature: the shopkeeper says bill items in Kannada. Used only while the app is open and the mic button is active. Audio goes to the phone's speech recogniser or the shop's own Opeska server, and is not stored unless "Save voice clips" is turned on (kept on the phone). |
 | `MODIFY_AUDIO_SETTINGS` | Used with voice input to manage audio routing during recognition. Normal permission, granted automatically. |
 | `CAMERA` | Only for scanning product barcodes to add items. Frames are decoded on the phone; only the barcode number is looked up. |
 | `INTERNET` | Optional sign-in, speech recognition, barcode lookup, optional shop speech server. |
@@ -271,7 +271,7 @@ explanation first.
 - [ ] The app works offline for billing. Signing in is optional, and the app doesn't crash without a
       network.
 - [ ] Back button behaviour inside the WebView (it should close dialogs and screens, not the app).
-- [ ] The splash screen (`res/drawable*/splash.png` is still Capacitor's default) could use the Lekka
+- [ ] The splash screen (`res/drawable*/splash.png` is still Capacitor's default) could use the Opeska
       art. This needs the splash-screen plugin or theme change. [Dev]
 - [ ] In the privacy policy, fill in the contact email, developer name, account-deletion steps and
       dates, and check the "Children" line.

@@ -45,7 +45,7 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
-    <!-- Android 11+: let Lekka see the phone's speech recogniser (Google) -->
+    <!-- Android 11+: let Opeska see the phone's speech recogniser (Google) -->
     <queries>
         <intent>
             <action android:name="android.speech.RecognitionService" />

@@ -1,6 +1,6 @@
 """Turn exported voice clips into a speech dataset.
 
-    asr\\.venv\\Scripts\\python asr\\prepare_clips.py path\\to\\lekka-voice-*.jsonl [more files or folders]
+    asr\\.venv\\Scripts\\python asr\\prepare_clips.py path\\to\\opeska-voice-*.jsonl [more files or folders]
 
 Writes asr/data/clips/*.wav and asr/data/manifest.jsonl (git-ignored: voices stay on this PC).
 Running it again with new exports adds only clips it hasn't seen.

@@ -1,10 +1,10 @@
-# Lekka ML
+# Opeska ML
 
 Two models turn a shopkeeper's speech into a bill:
 
 | Step | What | Where it runs | Status |
 |---|---|---|---|
-| 1. Speech → text | Chrome's recogniser today; Lekka's own server (Kannada Whisper, IndicConformer optional) in `asr/` | phone / server | server built (`asr/README.md`); not yet called by the app |
+| 1. Speech → text | Chrome's recogniser today; Opeska's own server (Kannada Whisper, IndicConformer optional) in `asr/` | phone / server | server built (`asr/README.md`); not yet called by the app |
 | 2. Text → bill | **Bill-understanding model** (this folder) | on the phone, offline | trained, in use |
 | 3. Learning loop | corrections and saved bills → training data → retrain | phone → this PC | in use |
 
@@ -28,8 +28,10 @@ work, also mixed in one sentence. The app's own number/unit/item code
 (`numbers.ts`, `parser.ts`) turns the tagged words into values, so the model only
 learns *structure*. The hand-written rules stay as the fallback: the model is
 used when it is at least 70 % sure of every word that matters
-(`src/ml/understand.ts`). Commands (Hey Lekka, total, hold, cancel, price
-changes) always come from the rules.
+(`src/ml/understand.ts`). Commands (Hey Nova, total, hold, cancel, price
+changes, parcel) and "more / less" changes ("ಅದೇ ಅಕ್ಕಿ ಇನ್ನೊಂದು ಕೆಜಿ ಜಾಸ್ತಿ ಮಾಡಿ" →
++1 kg, `changeQty`, worked out against the bill by `resolveChanges`) always come
+from the rules.
 
 Model: character CNN + hashed word embedding → 2 attention layers (d=128) →
 tag per word + talk score. 0.54 M parameters, int8 → ~0.6 MB
@@ -43,17 +45,28 @@ the same numbers as PyTorch.
 ```powershell
 python -m venv ml\.venv                       # once
 ml\.venv\Scripts\python -m pip install torch --index-url https://download.pytorch.org/whl/cpu numpy
-npx tsx ml/generate.ts 150000                 # labelled sentences → ml/data/
-ml\.venv\Scripts\python ml\train_nlu.py       # → public/models/nlu.bin, nlu.json
-npx vitest run src/ml                         # parity + accuracy + your conversation
+npx tsx ml/generate.ts 150000                 # labelled sentences → ml/data/ (train, valid, held-out test)
+ml\.venv\Scripts\python ml\train_nlu.py --epochs 10   # → public/models/nlu.bin, nlu.json (~15 min on CPU)
+npx vitest run src/ml                         # parity + accuracy + the 40-sentence check + hotel/companion check + your conversation
 ```
 
 `ml/generate.ts` builds the training sentences from labelled pieces: every item's
 names (starter list, the ~200 common items, regional names from the
 four-region research), numbers in Kannada script/Latin/clipped/Hindi/Telugu/
 Marathi, fractions (ardha, kaalu, mukkaalu, paav, aadha, paune, sava, dedh,
-dhai, -oovare), units, money, fillers, corrections, removals and shop talk, with
-speech-recogniser noise (clipped vowels, e/i swaps, stray words).
+dhai, -oovare, "ondu ardha" = ½), units, money, fillers, corrections, removals
+and shop talk (also numbers in chat: "ಅಣ್ಣ 150", "ಐದು ನಿಮಿಷ"); hotel orders from
+the veg hotel pack (`src/data/packs/vegHotel.ts`: counts, "ಮೂರು ಪ್ಲೇಟ್", "ಎರಡು ಕಪ್",
+half/full — "ಹಾಫ್ ಮೀಲ್ಸ್", "ಎರಡು ಫುಲ್ ಬಿರಿಯಾನಿ" — and parcel words, which are always
+`O`), "more / less" sentences, casual endings ("ಕೊಡಪ್ಪ", "ಹಾಕ್ಬಿಡು", "ಮಾಡೋ ಹಿಂಗೆ
+ಮಾಡಿ") and hotel chatter ("ಊಟ ಆಯ್ತಾ", "ದೋಸೆ ರೆಡಿನಾ", "ಖಾರ ಕಡಿಮೆ ಮಾಡಿ"), with
+speech-recogniser noise (clipped vowels, e/i swaps, misheard item names like
+"ಮೊಟ್ಟಿ" for ಮೊಟ್ಟೆ, stray words). It also writes `test.jsonl`: 5,000 sentences
+never used in training, for the keep-or-not decision below.
+
+Beyond the model, the rules (`src/lib/parser.ts`) guess a half-heard item name
+next to an amount (`fuzzyProducts`, yellow line); when the shopkeeper confirms
+or corrects it, the heard word becomes that item's alias.
 
 ## 3. Learning loop
 
@@ -64,7 +77,7 @@ On the phone (`src/ml/learning.ts`, IndexedDB):
 - **editing a line** (item or quantity) marks it *corrected*, with the final value;
 - **deleting a line** marks it *removed*.
 
-Settings → Learning → **Export training data** writes `lekka-training-DATE.jsonl`.
+Settings → Learning → **Export training data** writes `opeska-training-DATE.jsonl`.
 Word tags are worked out from the bill the shopkeeper **accepted**, not from the
 model's guess; a sentence whose tags aren't certain is left out.
 
@@ -72,21 +85,22 @@ model's guess; a sentence whose tags aren't certain is left out.
 
 ```powershell
 mkdir ml\data\real
-# copy the exported lekka-training-*.jsonl files from the shops into ml\data\real\
+# copy the exported opeska-training-*.jsonl files from the shops into ml\data\real\
 ml\.venv\Scripts\python ml\train_nlu.py --real ml\data\real
 ```
 
 Real sentences count 5× (`--real-weight`). The new model is written **only if it
-scores at least as well** as the current one on the fixed validation sets
-(synthetic + held-out real); `--force` overrides. Use `--force` after changing
-`generate.ts`: the synthetic validation sentences change with it, so the scores
-aren't comparable — `npx vitest run src/ml` is then the real check (parity, hard
-cases, a full shop conversation). Then rebuild and publish the app;
+beats the current one** (exact sentences and span F1, both at least as good) on
+the SAME held-out sentences: `ml/data/test.jsonl` and the shops' held-out real
+sentences. The current model is loaded back from `public/models/` and scored on
+them, so the comparison stays fair after `generate.ts` changes; `--force`
+overrides. Then check `npx vitest run src/ml` (parity, hard cases, the
+40-sentence check, a full shop conversation), rebuild and publish the app;
 phones download the new `nlu.bin` on their next start.
 
 ### Voice clips (opt-in, for speech recognition)
 
-Settings → **Save voice clips** (off by default). When Lekka records audio itself
+Settings → **Save voice clips** (off by default). When Opeska records audio itself
 (own speech recognition in `asr/`), clips are kept with `saveAudioClip(text, blob)`.
 **Export voice clips** writes JSON lines:
 
@@ -97,7 +111,7 @@ Settings → **Save voice clips** (off by default). When Lekka records audio its
 `text` must be the words that were said (the recogniser's text as the
 shopkeeper corrected it), not the bill lines: it is the transcript for
 fine-tuning speech recognition (`asr/finetune.py`). (Chrome's recogniser can't
-share the microphone on phones, so clips come only from Lekka's own recogniser.)
+share the microphone on phones, so clips come only from Opeska's own recogniser.)
 
 ## What is not done yet
 

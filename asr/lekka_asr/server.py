@@ -43,7 +43,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None, g
             log.warning("voice check off: install asr/requirements-voice.txt to ignore customers' voices")
         else:
             guard = VoiceGuard(threshold=settings.voice_threshold)
-    app = FastAPI(title="Lekka speech recognition", version=__version__, docs_url=None, redoc_url=None)
+    app = FastAPI(title="Opeska speech recognition", version=__version__, docs_url=None, redoc_url=None)
     app.state.settings = settings
     app.state.engine = engine
     busy = asyncio.Semaphore(settings.workers)

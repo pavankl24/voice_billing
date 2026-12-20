@@ -1,8 +1,8 @@
-# Lekka: Voice-First Billing for Neighbourhood Grocery Stores
+# Opeska: Voice-First Billing for Neighbourhood Grocery Stores
 
-Lekka is a mobile point-of-sale application for small, independent grocery stores in
+Opeska is a mobile point-of-sale application for small, independent grocery stores in
 Karnataka, India. The shopkeeper speaks the order in Kannada (or mixed Kannada, Hindi
-and English), and Lekka turns the speech into an itemised bill, collects payment by
+and English), and Opeska turns the speech into an itemised bill, collects payment by
 cash, UPI or customer credit, and shares the receipt by SMS or WhatsApp.
 
 The product is delivered as an Android application (primary target, Google Play) built
@@ -26,8 +26,9 @@ from a single React/TypeScript code base that also runs as a Progressive Web App
 ## Features
 
 **Voice billing**
-- Hands-free operation on the Bill screen: a wake phrase starts a new bill, and a stop
-  phrase turns the microphone off.
+- Hands-free operation: the wake phrase "Hey Nova" starts a new bill and "Nova stop"
+  turns the microphone off. While a bill is open the microphone keeps listening on
+  every screen; conversation that is not part of the order is ignored.
 - Items with quantities, units, pack sizes, fractional measures and rupee amounts
   ("10 rupees' worth of an item"), in any word order and in several regional dialects.
 - Spoken corrections: remove an item, remove the last item, change a quantity, change a
@@ -70,8 +71,9 @@ from a single React/TypeScript code base that also runs as a Progressive Web App
  Bill understanding  ─────────────── on-device neural tagger (src/ml, ~0.6 MB, int8)
      │                              with a rule-based parser as fallback (src/lib/parser.ts)
      ▼
- Bill state and storage ──────────── bill lines, held bills, credit ledger, learning data
-     │                              (IndexedDB / local storage)
+ Bill state and storage ──────────── bills, credit ledger, customers, items on the phone
+     │                              (IndexedDB, src/lib/localDb.ts)
+     │        └── cloud backup ──── Firebase Firestore when signed in (src/lib/cloudSync.ts)
      ▼
  Payment and receipt ─────────────── UPI QR, SMS / WhatsApp share
 ```
@@ -81,6 +83,11 @@ Key design decisions:
 - **Offline first.** Parsing and bill understanding run entirely on the device in plain
   TypeScript, with no ML runtime to download. Only speech recognition requires a
   recogniser (the platform's or the self-hosted server).
+- **The phone is the main copy.** Every bill, credit entry, customer and item is a
+  separate IndexedDB record, so storage grows with the phone's free space and a save
+  writes only what changed. When the owner is signed in, the same changes are sent to
+  Firestore in the background; offline changes wait in Firestore's queue on the phone
+  and are sent when the connection returns. Signing in on a new phone restores the shop.
 - **Model plus rules.** The neural tagger is used only when its confidence for every
   relevant word is at least 70 %; otherwise the deterministic parser decides. Commands
   (start, total, hold, cancel, price change) are always handled by rules.
@@ -96,6 +103,7 @@ Key design decisions:
 | User interface | React 19, TypeScript 7, Vite 8 |
 | Android shell | Capacitor 9, custom Java plugin for speech recognition |
 | Authentication | Firebase Authentication (Google and phone number) |
+| Storage | IndexedDB on the device; Firebase Cloud Firestore for the online backup |
 | Barcode scanning | ZXing |
 | On-device model | Custom character-CNN + attention tagger, trained in PyTorch, inference in TypeScript |
 | Speech server | Python 3.11, FastAPI, faster-whisper (CTranslate2), SpeechBrain ECAPA for speaker verification |
@@ -160,6 +168,20 @@ Copy `.env.example` to `.env` and provide the Firebase web-app configuration:
 Enable the Google and Phone sign-in providers in Firebase Authentication. Without this
 configuration the login screen offers a local demo mode. `.env` is excluded from version
 control.
+
+### Cloud backup (Firestore)
+
+1. In the Firebase console, open **Firestore Database → Create database**, choose
+   **production mode** and the region **asia-south1 (Mumbai)**.
+2. Open the **Rules** tab, replace its content with [firestore.rules](firestore.rules) and
+   press **Publish**. The rules let each signed-in owner read and write only
+   `shops/{their uid}`.
+3. Rebuild the app. Owners signed in with Google or a phone number are backed up
+   automatically; the status and an on/off switch are in Settings → Account. The demo
+   login stays on the phone only.
+
+Data layout: `shops/{uid}` holds the shop settings (without the owner PIN), and
+`shops/{uid}/bills`, `khata`, `customers` and `products` hold one document per record.
 
 ## Building the Android app
 
@@ -228,7 +250,9 @@ as the PyTorch reference.
 ## Privacy and data handling
 
 - No API keys or secrets are stored in the repository.
-- Bills, customer credit balances and learning data are stored on the device.
+- Bills, customer credit balances, customers and items are stored on the device and,
+  for signed-in owners, backed up to Firestore under rules that admit only that owner.
+  The owner PIN, voice data and learning data are never uploaded.
 - The speech server processes audio in memory and does not write it to disk; logs
   contain timings only.
 - Voice recordings, training data and downloaded models are excluded from version
@@ -244,6 +268,7 @@ A draft privacy policy is in [docs/privacy-policy.md](docs/privacy-policy.md).
 | On-device bill-understanding model and learning loop | Implemented |
 | Android app with native speech recognition | Implemented, in testing |
 | Self-hosted speech server with speaker verification | Implemented, not yet integrated |
+| On-device storage (IndexedDB) with Firestore cloud backup | Implemented; needs the Firebase project |
 | Google Play release | Not started (see docs/PLAY_STORE.md) |
 
 Planned work:
@@ -253,5 +278,6 @@ Planned work:
   fine-tuning on recorded shop audio).
 - Continuous microphone capture in the Android app (removes the recogniser's start and
   stop tones).
-- Native Google sign-in for the Android app, account deletion, and cloud backup.
+- Native Google sign-in for the Android app (web sign-in does not run inside the app's
+  WebView), and account and backup deletion.
 - Automatic SMS receipts through a paid SMS gateway.

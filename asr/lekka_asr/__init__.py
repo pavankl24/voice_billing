@@ -1,4 +1,4 @@
-"""Lekka speech recognition: shop speech (Kannada, Hindi, English, mixed) to text."""
+"""Opeska speech recognition: shop speech (Kannada, Hindi, English, mixed) to text."""
 
 import os
 import sys

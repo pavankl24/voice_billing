@@ -1,8 +1,8 @@
-"""Regenerate Lekka's Android launcher icons and store icons from assets/icon-src/*.svg.
+"""Regenerate Opeska's Android launcher icons and store icons from assets/icon-src/*.svg.
 
-No image libraries needed: each SVG is rendered at its exact target size by
-Microsoft Edge (or Chrome) in headless mode, which also shapes the Kannada
-text correctly (Nirmala UI font, shipped with Windows).
+The mark (an ear listening to a coral voice dot) is drawn the same way as in
+src/components/Logo.tsx. No image libraries needed: each SVG is rendered at its
+exact target size by Microsoft Edge (or Chrome) in headless mode.
 
     python assets/make_icons.py            # from the repo root
     python assets/make_icons.py --browser "C:/path/to/chrome.exe"
@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import struct
 import tempfile
+import time
 import zlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -95,6 +96,19 @@ def force_rgba(path):
                      + chunk(b"IDAT", zlib.compress(bytes(out), 9)) + chunk(b"IEND", b""))
 
 
+def wait_for_file(path, timeout=60):
+    """Wait until the browser has finished writing path (exists, ends with IEND, size steady)."""
+    deadline, last = time.time() + timeout, -1
+    while time.time() < deadline:
+        if path.exists():
+            size = path.stat().st_size
+            if size == last and path.read_bytes()[-8:-4] == b"IEND":
+                return
+            last = size
+        time.sleep(0.25)
+    raise SystemExit(f"browser did not write {path}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--browser")
@@ -103,22 +117,26 @@ def main():
     if not browser:
         raise SystemExit("Edge/Chrome not found; pass --browser")
 
-    tmp = pathlib.Path(tempfile.mkdtemp(prefix="lekka-icons-"))
+    tmp = pathlib.Path(tempfile.mkdtemp(prefix="opeska-icons-"))
     try:
-        for svg_name, out, w, *rest in JOBS:
+        for n, (svg_name, out, w, *rest) in enumerate(JOBS):
             h = rest[0] if rest else w
             svg = (SRC / svg_name).read_text(encoding="utf-8")
             page = tmp / f"{svg_name}-{w}x{h}.html"
             page.write_text(PAGE.format(w=w, h=h, svg=svg), encoding="utf-8")
             out.parent.mkdir(parents=True, exist_ok=True)
+            out.unlink(missing_ok=True)
+            # A fresh profile per job, so a new Edge never hands its command line to the previous
+            # instance. Newer Edge builds return before the screenshot is written, so wait for it.
             subprocess.run(
                 [browser, "--headless=new", "--disable-gpu", "--hide-scrollbars",
-                 "--force-device-scale-factor=1", f"--user-data-dir={tmp / 'profile'}",
+                 "--force-device-scale-factor=1", f"--user-data-dir={tmp / f'profile-{n}'}",
                  f"--window-size={w},{h}", f"--screenshot={out}", page.as_uri()]
                 # transparent page for icons; the feature graphic must be opaque (Play: no alpha)
                 + ([] if svg_name == "feature-graphic.svg" else ["--default-background-color=00000000"]),
                 check=True, capture_output=True,
             )
+            wait_for_file(out)
             if svg_name != "feature-graphic.svg":
                 force_rgba(out)
             print(f"{w:5d}x{h:<5d} {out.relative_to(ROOT)}")

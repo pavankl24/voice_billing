@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Lekka</string>
-    <string name="title_activity_main">Lekka</string>
+    <string name="app_name">Opeska</string>
+    <string name="title_activity_main">Opeska</string>
     <string name="package_name">in.lekka.app</string>
     <string name="custom_url_scheme">in.lekka.app</string>
 </resources>

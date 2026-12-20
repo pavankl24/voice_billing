@@ -4,7 +4,7 @@ import type { CapacitorConfig } from "@capacitor/cli";
 // appId is the Play Store package name: it can't change after the first upload.
 const config: CapacitorConfig = {
   appId: "in.lekka.app",
-  appName: "Lekka",
+  appName: "Opeska",
   webDir: "dist",
   android: {
     // keep the shop's data when the app is updated; no mixed http content

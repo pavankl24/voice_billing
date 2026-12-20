@@ -1,4 +1,4 @@
-# Lekka speech recognition (`asr/`)
+# Opeska speech recognition (`asr/`)
 
 A small server that turns one spoken sentence into text: Kannada, Hindi, English,
 and the mix a kirana shop actually speaks. The app sends the recording and gets the
@@ -155,7 +155,7 @@ voices were ignored (scores −0.11 to 0.01) in ~60 ms. **Not checked yet agains
 another real person's voice**, which will score higher than a robot voice; that
 test decides whether 0.30 is the right line.
 
-**Works only where Lekka records the audio itself** (this server, or the Android
+**Works only where Opeska records the audio itself** (this server, or the Android
 app). Chrome's recogniser never gives the app the audio, so the website can't
 check who is speaking.
 
@@ -187,7 +187,7 @@ directly (the server answers Chrome's private-network check).
 
 ```powershell
 # 1. In each shop: Settings → Save voice clips (on), bill as usual, then Export voice clips.
-# 2. Copy the lekka-voice-*.jsonl files to this PC, e.g. into asr\exports\
+# 2. Copy the opeska-voice-*.jsonl files to this PC, e.g. into asr\exports\
 asr\.venv\Scripts\python asr\prepare_clips.py asr\exports        # → asr\data\ (wav + manifest), adds only new clips
 asr\.venv\Scripts\python asr\evaluate.py                          # how well the current model hears them
 asr\.venv\Scripts\python asr\finetune.py --convert --noise-dir asr\noise
