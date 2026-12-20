@@ -1,8 +1,8 @@
 // One place that understands a spoken sentence: the trained model when it is
 // loaded and sure of itself, the hand-written rules otherwise. Commands the
-// model is not trained for (Hey Nova, total, hold, cancel, price changes, parcel)
+// model is not trained for (total, hold, cancel, price changes, parcel)
 // always come from the rules; so do "more / less" changes ("ಇನ್ನೊಂದು ಕೆಜಿ ಜಾಸ್ತಿ ಮಾಡಿ").
-import { hasWake, parseUtterance, type Action, type ParseResult } from "../lib/parser";
+import { parseUtterance, type Action, type ParseResult } from "../lib/parser";
 import { isNumberWord, unitOf } from "../lib/numbers";
 import type { Product } from "../lib/types";
 import { decode, type Decoded } from "./decode";
@@ -31,11 +31,10 @@ export function understand(text: string, catalog: Product[]): Understood {
   const decoded = decode(tagged, catalog);
   const model = { tagged, decoded, version: m.manifest.version };
 
-  // Rules keep: price changes, "more / less" changes, "parcel beda" (its "beda" removes
-  // nothing), and the wake word said alone.
+  // Rules keep: price changes, "more / less" changes and "parcel beda" (its "beda" removes nothing).
   const saysAmount = rules.words.some((w) => isNumberWord(w) || unitOf(w));
   const rulesKeep = rules.actions.some((a) => a.type === "setPrice" || a.type === "changeQty" || (a.type === "parcel" && !a.on));
-  if (rulesKeep || (hasWake(rules.words) && !saysAmount)) {
+  if (rulesKeep) {
     return { ...rules, source: "rules", model };
   }
   // No amount said and the rules found talk ("ಸಕ್ಕರೆ ಬೆಲೆ ಕಮ್ಮಿ ಮಾಡಿ", "ಹಾಲು ಇನ್ನೂ ಬಂದಿಲ್ಲ"):
@@ -44,6 +43,18 @@ export function understand(text: string, catalog: Product[]): Understood {
   const sure = decoded.confidence >= MODEL_MIN_CONFIDENCE && decoded.unknownItems.length === 0;
   const changesBill = decoded.actions.length > 0 || decoded.talk;
   if (!sure || !changesBill) return { ...rules, source: "rules", model };
+  // A remove word right with the item ("ಮೈಸೂರು ಪಾಕ್ ಬೇಡ"): never turn it into an add.
+  const removed = new Set(rules.actions.flatMap((a) => (a.type === "remove" ? [a.product.id] : [])));
+  if (removed.size && decoded.actions.some((a) => a.type === "add" && removed.has(a.item.product.id))) {
+    return { ...rules, source: "rules", model };
+  }
+  // The model hears only talk, but the rules found a sure item with an amount
+  // ("ಒಂದು ಕಾಫಿ ಸಕ್ಕರೆ ಕಮ್ಮಿ": one coffee, less sugar in it): bill the item.
+  // (A number is needed: "ಹಾಲಿನ ಪುಡಿ ಪ್ಯಾಕೆಟ್ ಕೂಡ ತೋರಿಸಿ" has only "packet" and stays talk.)
+  const saysNumber = rules.words.some((w) => isNumberWord(w));
+  if (decoded.talk && !decoded.actions.length && saysNumber && rules.actions.some((a) => a.type === "add" && a.item.sure)) {
+    return { ...rules, source: "rules", model };
+  }
 
   const commands = rules.actions.filter((a) => !ITEM_ACTIONS.has(a.type));
   const actions = [...commands.filter((a) => a.type === "start"), ...decoded.actions, ...commands.filter((a) => a.type !== "start")];
