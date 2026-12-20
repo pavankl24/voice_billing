@@ -13,7 +13,7 @@ import { logSentence, setAliasLearner, snapshot } from "../ml/learning";
 import { understand, type Understood } from "../ml/understand";
 import { PARCEL_ID, setParcel } from "./parcel";
 import {
-  COMMAND_HINTS, findProducts, hasWake, isStopCommand, parsePayment, parseUtterance, resolveChanges, type ParseResult, type PaymentSpeech,
+  COMMAND_HINTS, findProducts, parsePayment, resolveChanges, type ParseResult, type PaymentSpeech,
 } from "./parser";
 import { beep, speak } from "./sound";
 import { getState } from "./store";
@@ -29,7 +29,7 @@ export interface VoiceState {
   error?: string;
   toast?: Feedback & { id: number };
   pendingPrice?: { product: Product; variant?: Variant; price: number };
-  /** "Nova stop": still listening, but only for "Hey Nova" (like Siri) */
+  /** unused since the wake and stop words were removed; kept so the UI type stays stable */
   asleep: boolean;
 }
 
@@ -119,7 +119,7 @@ function actEarly(text: string, session: number) {
   const s = getState();
   if (context !== "bill" || vs.asleep || s.session.status !== "active") return;
   if (early && early.session === session) return; // one early commit per phrase; the final reconciles the rest
-  if (lineNeedingSize(s) || isStopCommand(text)) return;
+  if (lineNeedingSize(s)) return;
   const u = understand(text, s.products);
   if (u.ignored || !canCommitEarly(text, u.actions)) return;
   const before = s.session.lines;
@@ -210,35 +210,6 @@ export function handleSpeech(alternatives: string[], session?: number) {
   const s = getState();
   engine.pulse(0.9);
 
-  // "Nova stop": go to sleep — keep listening, but only for "Hey Nova".
-  // In the + sheet (tap-to-talk) it simply turns the mic off.
-  if (alternatives.some(isStopCommand)) {
-    if (s.settings.beep) beep("end");
-    if (context === "bill" || context === "items") {
-      emit({ asleep: true });
-      toast({ kind: "info", text: 'Sleeping · say "Hey Nova" to wake' });
-    } else {
-      stopListening();
-      toast({ kind: "info", text: "Mic off · tap the orb to start again" });
-    }
-    return;
-  }
-
-  // Asleep: ignore everything until the wake word is heard.
-  if (vs.asleep) {
-    const woke = alternatives.find((a) => hasWake(keyWords(a)));
-    if (!woke) return;
-    emit({ asleep: false });
-    toast({ kind: "ok", text: "Listening again" });
-    alternatives = [woke, ...alternatives.filter((a) => a !== woke)];
-    text = woke;
-    if (s.session.status !== "idle") {
-      if (s.settings.beep) beep("start");
-      // a wake phrase that also carries items ("Hey Nova, ondu haalu") goes on below
-      if (parseUtterance(woke, s.products).actions.every((a) => a.type === "start")) return;
-    }
-  }
-
   if (context === "add") {
     addBus.emit(alternatives);
     return;
@@ -253,9 +224,10 @@ export function handleSpeech(alternatives: string[], session?: number) {
         return;
       }
     }
-    // Not about items. With a bill open, it may be the next item of that bill
-    // (handled as billing below, where talk is ignored); otherwise it is talk: ignore it.
-    if (s.session.status === "idle") return;
+    // Not a price question or a new item: an item said with an amount goes on the
+    // bill (opening one if needed) from here too; anything else with no bill open is talk.
+    const saysAmount = alternatives.some((a) => understand(a, s.products).actions.some((x) => x.type === "add" && x.item.qty > 0));
+    if (s.session.status === "idle" && !saysAmount) return;
   }
 
   if (s.session.status === "review") {
@@ -341,16 +313,10 @@ export function handleSpeech(alternatives: string[], session?: number) {
     return;
   }
 
+  // No wake word: the first item said opens the bill by itself (a doubtful one is added in yellow).
   const waiting = s.session.status === "idle" && !best.actions.some((a) => a.type === "start");
-  const clearItem = best.actions.some((a) => a.type === "add" && a.item.sure);
-  if (waiting && clearItem && s.settings.autoStart) {
-    // the first clearly spoken item opens the bill by itself
+  if (waiting && best.actions.some((a) => a.type === "add")) {
     best = { ...best, actions: [{ type: "start" }, ...best.actions] };
-  } else if (waiting && best.actions.some((a) => a.type === "add")) {
-    addHeard(bestText, "waiting");
-    toast({ kind: "warn", text: 'Say "Hey Nova" first to start a bill' });
-    if (s.settings.beep) beep("warn");
-    return;
   }
 
   const res = applyActions(best.actions);

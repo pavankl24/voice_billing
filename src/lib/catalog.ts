@@ -45,7 +45,7 @@ export const STARTER_CATALOG: Product[] = [
   packed("curd", "Nandini curd", "ಮೊಸರು", ["mosaru", "curd", "mosru", "dahi", "ದಹಿ"], [["200 g", 200, 12], ["500 g", 500, 26]], 1),
   packed("cothas", "Cothas coffee", "ಕೊತಾಸ್ ಕಾಫಿ", ["cothas", "kothas", "cothas coffee", "coffee pudi", "ಕಾಫಿ ಪುಡಿ", "kaapi pudi"],
     [["250 g", 250, 160], ["500 g", 500, 310]]),
-  packed("bru", "Bru instant coffee", "ಬ್ರೂ ಕಾಫಿ", ["bru", "bru coffee", "ಬ್ರೂ"], [["50 g", 50, 110], ["100 g", 100, 210]]),
+  packed("bru", "Bru instant coffee", "ಬ್ರೂ ಕಾಫಿ", ["bru", "bru coffee", "ಬ್ರೂ", "true coffee", "ಟ್ರೂ ಕಾಫಿ", "brew coffee", "bro coffee", "ಬ್ರೋ ಕಾಫಿ"], [["50 g", 50, 110], ["100 g", 100, 210]]),
   packed("redlabel", "Red Label tea", "ರೆಡ್ ಲೇಬಲ್ ಟೀ", ["red label", "tea pudi", "tea powder", "ಟೀ ಪುಡಿ", "chaha pudi"],
     [["250 g", 250, 140], ["500 g", 500, 275]]),
   packed("salt", "Tata salt", "ಉಪ್ಪು", ["uppu", "salt", "tata salt", "namak", "ನಮಕ್"], [["1 kg", 1000, 28]]),

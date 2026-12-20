@@ -171,7 +171,7 @@ export const MASTER_CATALOG: CatalogItem[] = [
   ...section("Beverages", [
   P("Tea Powder", "ಟೀ ಪುಡಿ", "tea pudi", "chai patti", "100 g|250 g|500 g|1 kg", "red label|tata tea|3 roses|brooke bond|taj mahal|chai"),
   P("Coffee Powder", "ಕಾಫಿ ಪುಡಿ", "coffee pudi", "coffee", "100 g|200 g|500 g", "filter coffee|cothas|coffee"),
-  P("Instant Coffee", "ಬ್ರೂ ಕಾಫಿ", "bru coffee", "instant coffee", "50 g|100 g|200 g", "bru|nescafe"),
+  P("Instant Coffee", "ಬ್ರೂ ಕಾಫಿ", "bru coffee", "instant coffee", "50 g|100 g|200 g", "bru|nescafe|true coffee|ಟ್ರೂ ಕಾಫಿ|brew coffee|bro coffee"),
   P("Horlicks", "ಹಾರ್ಲಿಕ್ಸ್", "horlicks", "horlicks", "200 g|500 g|1 kg"),
   P("Boost", "ಬೂಸ್ಟ್", "boost", "boost", "200 g|500 g"),
   P("Bournvita", "ಬೋರ್ನ್‌ವೀಟಾ", "bournvita", "bournvita", "200 g|500 g|1 kg", "bournvita"),

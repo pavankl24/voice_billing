@@ -71,10 +71,8 @@ export default function BillScreen({ onOpenSettings }: { onOpenSettings?: (focus
 
   let hint = settings.wakeWord ? "Mic is off · tap the orb to listen" : "Tap the orb and speak";
   if (voice.error) hint = voice.error;
-  else if (listening && voice.asleep) hint = '💤 Sleeping · say "Hey Nova" or tap the orb to wake';
-  else if (listening && session.status === "idle")
-    hint = settings.autoStart ? 'Say "Hey Nova" or just say the first item' : 'Say "Hey Nova" to start a bill';
-  else if (listening) hint = 'Listening… say the items · "Nova stop" to pause';
+  else if (listening && session.status === "idle") hint = "Listening… say the first item to start a bill";
+  else if (listening) hint = "Listening… say the items · tap the orb to pause";
 
   // For 5 seconds after each phrase, show exactly what the phone heard and what happened.
   const last = session.heard[0];
@@ -90,7 +88,7 @@ export default function BillScreen({ onOpenSettings }: { onOpenSettings?: (focus
     check: "⚠ check the yellow line",
     command: "✓ done",
     ignored: "not understood as billing",
-    waiting: 'say "Hey Nova" first',
+    waiting: "not added",
   }[recent.result];
 
   const submitTyped = () => {

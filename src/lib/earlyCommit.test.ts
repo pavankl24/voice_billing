@@ -15,7 +15,7 @@ describe("what may be acted on early", () => {
     ["ಎರಡು kg ಸಕ್ಕರೆ", true],
     ["ಅಕ್ಕಿ ಅರ್ಧ kg", true], // ends in a unit: complete
     ["ಎರಡು kg ಸಕ್ಕರೆ ಒಂದು ಪ್ಯಾಕೆಟ್ ಹಾಲು", true],
-    ["ಹೇ ನೋವಾ ಎರಡು kg ಸಕ್ಕರೆ", true], // start + a sure add
+    ["ಬಿಲ್ ಶುರು ಎರಡು kg ಸಕ್ಕರೆ", true], // start + a sure add
     ["ಸಕ್ಕರೆ ಎರಡು", false], // ends in a number: "… kg" or "… nooru gram" may follow
     ["ಒಂದು ಸರ್ಫ್ ಎಕ್ಸೆಲ್", false], // a pack size must still be chosen
     ["ಮೊಟ್ಟಿ ಆರು kg", false], // near-miss name: yellow
@@ -62,7 +62,7 @@ describe("reconciling with the final words", () => {
   });
 
   it("a 'start' in the final words is not counted twice", () => {
-    const final = "ಹೇ ನೋವಾ ಎರಡು kg ಸಕ್ಕರೆ";
+    const final = "ಬಿಲ್ ಶುರು ಎರಡು kg ಸಕ್ಕರೆ";
     expect(reconcile(early("ಎರಡು kg ಸಕ್ಕರೆ"), final, parse(final))).toEqual({ kind: "same" });
   });
 

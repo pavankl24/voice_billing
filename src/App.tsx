@@ -93,7 +93,7 @@ function Main() {
   useRubberBand(mainRef, tab);
 
   // The microphone follows the open tab: Bill and Items listen all the time (Bill for
-  // "Hey Nova" and items, Items for prices and new items). While a bill is open, the
+  // items, Items for prices and new items). While a bill is open, the
   // mic keeps listening on every tab, so switching tabs never loses an item; talk that
   // isn't billing is ignored. It starts by itself only once the phone allows the mic;
   // until then a banner asks for it.
@@ -322,8 +322,8 @@ function Onboarding({ onDone }: { onDone: () => void }) {
       <div className="stack">
         <div className="card step-card">
           <span className="step-n" aria-hidden>1</span>
-          <b><span className="sr-only">1. </span>Say “Hey Nova”</b>
-          <div className="small muted">The app is always listening for it — no tapping. Then say the items: “eradu kg sakkare, ondu packet haalu”. Or scan packs with the camera.</div>
+          <b><span className="sr-only">1. </span>Just say the items</b>
+          <div className="small muted">The app is always listening — no tapping, no wake word. Say “eradu kg sakkare, ondu packet haalu” and the bill opens by itself. Or scan packs with the camera.</div>
         </div>
         <div className="card step-card">
           <span className="step-n" aria-hidden>2</span>
@@ -332,8 +332,8 @@ function Onboarding({ onDone }: { onDone: () => void }) {
         </div>
         <div className="card step-card">
           <span className="step-n" aria-hidden>3</span>
-          <b><span className="sr-only">3. </span>Stop the mic</b>
-          <div className="small muted">Say “Nova stop” (or tap the orb). Tap the orb again to listen.</div>
+          <b><span className="sr-only">3. </span>Pause the mic</b>
+          <div className="small muted">Tap the orb to pause listening. Tap it again to listen.</div>
         </div>
         <div className="note">🎧 Use <b>earbuds or a Bluetooth headset mic</b> so the app hears you, not the customers.</div>
         <div className="small muted">Next, your phone asks to use the microphone — tap <b>Allow</b>.</div>

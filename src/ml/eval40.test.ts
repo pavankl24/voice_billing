@@ -46,7 +46,7 @@ export const EVAL_40: [string, string[]][] = [
   ["ಸಕ್ಕರೆ ತೆಗಿ", ["remove sugar"]],
   ["ಹಾಲು ಮೂರು ಮಾಡಿ", ["setQty milk 3"]],
   ["ಸಕ್ಕರೆ ಬೆಲೆ ನಲವತ್ತೈದು ಮಾಡಿ", ["setPrice sugar 45"]],
-  ["ಹೇ ನೋವಾ", ["start"]],
+  ["ಬಿಲ್ ಶುರು", ["start"]],
   ["ಬಿಲ್ ಮುಗಿಸಿ", ["end"]],
   // corrections and removes
   ["ಅಕ್ಕಿ ಎರಡು kg ಬೇಡ ಮೂರು kg ಮಾಡಿ", ["setQty rice 3"]],

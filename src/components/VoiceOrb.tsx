@@ -15,7 +15,7 @@ interface Props {
   level: () => number;
   onTap?: () => void;
   label?: string;
-  /** "Nova stop": the mic only waits for "Hey Nova" (shows a moon) */
+  /** paused (shows a moon); no longer set by voice since the wake and stop words were removed */
   asleep?: boolean;
 }
 

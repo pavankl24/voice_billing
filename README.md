@@ -26,8 +26,8 @@ from a single React/TypeScript code base that also runs as a Progressive Web App
 ## Features
 
 **Voice billing**
-- Hands-free operation: the wake phrase "Hey Nova" starts a new bill and "Nova stop"
-  turns the microphone off. While a bill is open the microphone keeps listening on
+- Hands-free operation with no wake word: the first item said opens a new bill, and a
+  tap on the voice button pauses or resumes listening. While a bill is open the microphone keeps listening on
   every screen; conversation that is not part of the order is ignored.
 - Items with quantities, units, pack sizes, fractional measures and rupee amounts
   ("10 rupees' worth of an item"), in any word order and in several regional dialects.

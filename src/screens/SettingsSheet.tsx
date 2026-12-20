@@ -325,14 +325,8 @@ export default function SettingsSheet({ onClose, focus }: { onClose: () => void;
         <Toggle
           on={s.wakeWord}
           onChange={(v) => updateSettings({ wakeWord: v })}
-          title='"Hey Nova" hands-free'
-          sub='Always listening on the Bill and Items screens, and on every screen while a bill is open; "Hey Nova" starts a bill, "Nova stop" turns the mic off. Off = tap the orb to start.'
-        />
-        <Toggle
-          on={s.autoStart}
-          onChange={(v) => updateSettings({ autoStart: v })}
-          title="Start the bill on the first item"
-          sub='Saying an item like "eradu kg sakkare" opens a bill by itself. Turn off to require "Hey Nova" first.'
+          title="Hands-free listening"
+          sub='The mic listens on the Bill and Items screens, and on every screen while a bill is open. Saying an item like "eradu kg sakkare" opens a bill by itself. Tap the orb to pause. Off = tap the orb each time to listen.'
         />
         <Toggle on={s.beep} onChange={(v) => updateSettings({ beep: v })} title="Beep when an item is added" />
         <Toggle on={s.speakTotal} onChange={(v) => updateSettings({ speakTotal: v })} title="Say the total out loud" />

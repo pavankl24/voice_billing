@@ -89,9 +89,9 @@ export interface Settings {
   shopName: string;
   upiId: string;
   ownerPin: string;
-  /** Always listening; "Hey Nova" starts a bill. Off = tap the orb. */
+  /** Hands-free: the mic listens all the time (no wake word). Off = tap the orb to listen. */
   wakeWord: boolean;
-  /** Open a bill by itself when an item is clearly said (no "Hey Nova" needed) */
+  /** Kept for saved settings; the first item said always opens a bill now (no wake word). */
   autoStart: boolean;
   speakTotal: boolean;
   beep: boolean;
