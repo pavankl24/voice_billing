@@ -43,7 +43,7 @@ const uniq = (xs: (string | undefined)[]) => {
  *   packed → one pack size per `sizes` entry ("500 g", "1 l");
  *   dishes sold by count (countUnit) → one size, "1 plate", used when no size is said.
  */
-export function packItemToProduct(item: CatalogItem & Partial<Pick<PackItem, "countUnit">>, id = `c-${item.id}`): Product {
+export function packItemToProduct(item: CatalogItem & Partial<Pick<PackItem, "countUnit" | "defaultSize">>, id = `c-${item.id}`): Product {
   const aliases = uniq([item.kn, item.knLatin, item.hi, ...item.aliases]);
   const base = { id, name: item.en, kn: item.kn, aliases, catalogId: item.id };
   if (item.type === "loose") return { ...base, type: "loose", unit: item.unit ?? "kg", price: 0 };
@@ -51,6 +51,8 @@ export function packItemToProduct(item: CatalogItem & Partial<Pick<PackItem, "co
   const variants = labels.map((label, i) => ({ id: `${id}-${i}`, label, size: sizeFromLabel(label), price: 0 }));
   const p: Product = { ...base, type: "packed", variants };
   if (variants.length === 1) p.defaultVariantId = variants[0].id;
+  // sold more than one way ("1 dozen" or "per kg"): the usual one when none is said
+  else if (item.defaultSize) p.defaultVariantId = variants.find((v) => v.label === item.defaultSize)?.id;
   return p;
 }
 

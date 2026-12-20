@@ -19,11 +19,11 @@ export interface ShopTypeInfo {
 export const SHOP_TYPES: ShopTypeInfo[] = [
   { id: "grocery", en: "Grocery / kirana", kn: "ದಿನಸಿ ಅಂಗಡಿ", ready: true },
   { id: "veg-hotel", en: "Veg hotel / darshini", kn: "ಸಸ್ಯಾಹಾರಿ ಹೋಟೆಲ್", ready: true },
-  { id: "vegetables", en: "Vegetables and fruits", kn: "ತರಕಾರಿ ಮತ್ತು ಹಣ್ಣು", ready: false },
-  { id: "nonveg-hotel", en: "Non-veg hotel", kn: "ಮಾಂಸಾಹಾರಿ ಹೋಟೆಲ್", ready: false },
-  { id: "street-food", en: "Street food / chaats", kn: "ಚಾಟ್ಸ್ / ಫಾಸ್ಟ್ ಫುಡ್", ready: false },
-  { id: "bakery", en: "Bakery and sweets", kn: "ಬೇಕರಿ ಮತ್ತು ಸಿಹಿ", ready: false },
-  { id: "hardware", en: "Hardware", kn: "ಹಾರ್ಡ್‌ವೇರ್", ready: false },
+  { id: "vegetables", en: "Vegetables and fruits", kn: "ತರಕಾರಿ ಮತ್ತು ಹಣ್ಣು", ready: true },
+  { id: "nonveg-hotel", en: "Non-veg hotel", kn: "ಮಾಂಸಾಹಾರಿ ಹೋಟೆಲ್", ready: true },
+  { id: "street-food", en: "Street food / chaats", kn: "ಚಾಟ್ಸ್ / ಫಾಸ್ಟ್ ಫುಡ್", ready: true },
+  { id: "bakery", en: "Bakery and sweets", kn: "ಬೇಕರಿ ಮತ್ತು ಸಿಹಿ", ready: true },
+  { id: "hardware", en: "Hardware", kn: "ಹಾರ್ಡ್‌ವೇರ್", ready: true },
 ];
 
 export interface PackItem extends CatalogItem {
@@ -33,6 +33,8 @@ export interface PackItem extends CatalogItem {
   popular?: boolean;
   /** Packed items sold by count rather than pack size: "2 masala dosa" = 2 plates */
   countUnit?: "plate" | "piece" | "cup" | "glass";
+  /** Of several sizes, the one used when none is said ("ಎರಡು ಬಾಳೆಹಣ್ಣು" = 2 dozen) */
+  defaultSize?: string;
 }
 
 export async function loadPack(type: ShopType): Promise<PackItem[]> {
@@ -41,6 +43,16 @@ export async function loadPack(type: ShopType): Promise<PackItem[]> {
       return (await import("./grocery")).GROCERY_PACK;
     case "veg-hotel":
       return (await import("./vegHotel")).VEG_HOTEL_PACK;
+    case "vegetables":
+      return (await import("./vegetables")).VEGETABLES_PACK;
+    case "nonveg-hotel":
+      return (await import("./nonvegHotel")).NONVEG_HOTEL_PACK;
+    case "street-food":
+      return (await import("./streetFood")).STREET_FOOD_PACK;
+    case "bakery":
+      return (await import("./bakery")).BAKERY_PACK;
+    case "hardware":
+      return (await import("./hardware")).HARDWARE_PACK;
     default:
       return [];
   }

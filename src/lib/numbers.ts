@@ -130,7 +130,20 @@ const PAUNE = new Set(["paune", "poune", "pone", "ಪೌನೆ", "ಪೌಣೆ",
 
 const VARE = new Set(["vare", "ವರೆ", "vari"].map(key)); // "ondu vare" = 1½
 
-export type UnitWord = "kg" | "g" | "l" | "ml" | "packet" | "piece" | "dozen" | "rs";
+/**
+ * kg/g/l/ml: weight and volume · packet/piece/dozen: counts · rs: rupees ·
+ * inch/mm/sqmm/w/amp: SIZES that pick a variant (hardware: "ಅರ್ಧ ಇಂಚು ಪೈಪ್" is the ½" pipe,
+ * not half a pipe) · m/ft: lengths (wire, hose, rope by the metre; a 6 m pipe).
+ */
+export type UnitWord = "kg" | "g" | "l" | "ml" | "packet" | "piece" | "dozen" | "rs" | "inch" | "mm" | "sqmm" | "w" | "amp" | "m" | "ft";
+/** Units that name a size (pick the variant) rather than an amount. */
+export const SIZE_UNITS: ReadonlySet<UnitWord> = new Set<UnitWord>(["inch", "mm", "sqmm", "w", "amp"]);
+/**
+ * Which counter a count word is: "ಮೂರು ಪ್ಲೇಟ್" (plate) vs "ಎರಡು ಪೀಸ್" (piece) vs "ಒಂದು ಬಾಕ್ಸ್" (box).
+ * All of them still count (unit "packet" / "piece" / "dozen"); the kind picks a variant
+ * when an item is sold more than one way (kabab by plate or piece, wire by metre or coil).
+ */
+export type CountKind = "plate" | "piece" | "packet" | "box" | "coil" | "bag" | "bunch" | "dozen" | "length";
 
 const UNIT_WORDS = new Map<string, UnitWord>();
 for (const [words, u] of [
@@ -145,6 +158,19 @@ for (const [words, u] of [
   [["plate", "plates", "plet", "pleat", "ಪ್ಲೇಟ್", "ಪ್ಲೇಟು", "ಪ್ಲೇಟ", "ಪ್ಲೆಟ್", "cup", "cups", "kap", "ಕಪ್", "ಕಪ್ಪು", "glass", "glasses", "glaas",
     "ಗ್ಲಾಸ್", "ಗ್ಲಾಸು", "ಲೋಟ", "lota", "loota", "bowl", "ಬೌಲ್", "battalu", "ಬಟ್ಟಲು"], "piece"],
   [["dozen", "dajan", "darjan", "dazan", "ಡಜನ್", "ಡಜನು"], "dozen"],
+  // counted by box, coil, bag, bunch or pipe length (hardware, vegetables): counts like "packet".
+  // ("ಕಟ್ಟು" = a bunch: "ಒಂದು ಕಟ್ಟು ಕೊತ್ತಂಬರಿ"; before a give word it is "wrap it" = parcel, see parser)
+  [["box", "boxes", "ಬಾಕ್ಸ್", "ಬಾಕ್ಸು", "baksu", "dabba", "dabbi", "ಡಬ್ಬ", "ಡಬ್ಬಿ", "ಡಬ್ಬಾ", "coil", "coils", "ಕಾಯಿಲ್", "ಕಾಯಿಲು", "ಕಾಯ್ಲ್", "bundle", "ಬಂಡಲ್",
+    "bag", "bags", "ಬ್ಯಾಗ್", "ಬ್ಯಾಗು", "cheela", "ಚೀಲ", "moote", "ಮೂಟೆ", "bunch", "ಕಟ್ಟು", "kattu", "kante", "ಕಂತೆ", "ಗೊಂಚಲು",
+    "length", "lengths", "lenth", "ಲೆಂತ್", "ಲೆಂಥ್", "ಲೆಂಗ್ತ್", "ಲೆಂತು"], "packet"],
+  // sizes: "ಅರ್ಧ ಇಂಚು / ಇಂಚಿನ ಪೈಪ್", "6 mm ಗಿಟ್ಟಿ", "ಒಂದೂವರೆ ಎಂಎಂ ವೈರ್", "9 ವ್ಯಾಟ್ ಬಲ್ಬ್", "16 ಆಂಪಿಯರ್ ಸ್ವಿಚ್"
+  [["inch", "inches", "ಇಂಚು", "ಇಂಚ್", "ಇಂಚಿನ", "ಇಂಚಿ", "inchu", "inchina", "ಇಂಚ"], "inch"],
+  [["mm", "millimetre", "millimeter", "ಎಂಎಂ", "ಎಮ್ಎಮ್", "ಎಂ ಎಂ", "emem", "ಮಿಲಿಮೀಟರ್", "ಎಂಎಂನ"], "mm"],
+  [["watt", "watts", "w", "ವ್ಯಾಟ್", "ವ್ಯಾಟ್ಸ್", "ವಾಟ್ಸ್", "vyat"], "w"],
+  [["amp", "amps", "ampere", "amperes", "ಆಂಪ್", "ಆಂಪಿಯರ್", "ಆಂಪಿಯರ್ಸ್", "ಆಂಪ್ಸ್", "ಆಂಪಿಯರು"], "amp"],
+  // lengths: "ಹತ್ತು ಮೀಟರ್ ವೈರ್", "ಇಪ್ಪತ್ತು ಅಡಿ ಹಗ್ಗ"
+  [["metre", "meter", "metres", "meters", "ಮೀಟರ್", "ಮೀಟರು", "ಮೀಟರ್ಸ್", "ಮೀಟರಿನ", "ಮೀಟ್ರು", "mitar", "meetar"], "m"],
+  [["feet", "foot", "ft", "ಫೀಟ್", "ಫೀಟು", "ಫುಟ್", "ಅಡಿ", "adi"], "ft"],
   [["rs", "rupees", "rupee", "rupayi", "rupai", "rupaayi", "rupaay", "rupaye", "rupaya", "rupyaan", "rupayige", "rupayidu",
     "ರೂಪಾಯಿ", "ರುಪಾಯಿ", "ರೂಪಾಯ್", "ರೂಪಾಯಿಗೆ", "ರೂಪಾಯಿದು", "ರೂ"], "rs"],
 ] as [string[], UnitWord][]) {
@@ -167,6 +193,32 @@ export function isHalfWord(word: string): boolean {
 
 export function unitOf(word: string): UnitWord | undefined {
   return UNIT_WORDS.get(word);
+}
+
+const KINDS = new Map<string, CountKind>();
+for (const [words, kind] of [
+  [["plate", "plates", "plet", "pleat", "ಪ್ಲೇಟ್", "ಪ್ಲೇಟು", "ಪ್ಲೇಟ", "ಪ್ಲೆಟ್", "cup", "cups", "kap", "ಕಪ್", "ಕಪ್ಪು", "glass", "glasses", "glaas",
+    "ಗ್ಲಾಸ್", "ಗ್ಲಾಸು", "ಲೋಟ", "lota", "loota", "bowl", "ಬೌಲ್", "battalu", "ಬಟ್ಟಲು"], "plate"],
+  [["piece", "pieces", "pcs", "pc", "pis", "pees", "peesu", "ಪೀಸ್"], "piece"],
+  [["dozen", "dajan", "darjan", "dazan", "ಡಜನ್", "ಡಜನು"], "dozen"],
+  [["box", "boxes", "ಬಾಕ್ಸ್", "ಬಾಕ್ಸು", "baksu", "dabba", "dabbi", "ಡಬ್ಬ", "ಡಬ್ಬಿ", "ಡಬ್ಬಾ"], "box"],
+  [["coil", "coils", "ಕಾಯಿಲ್", "ಕಾಯಿಲು", "ಕಾಯ್ಲ್", "bundle", "ಬಂಡಲ್"], "coil"],
+  [["bag", "bags", "ಬ್ಯಾಗ್", "ಬ್ಯಾಗು", "cheela", "ಚೀಲ", "moote", "ಮೂಟೆ"], "bag"],
+  [["bunch", "ಕಟ್ಟು", "kattu", "kante", "ಕಂತೆ", "ಗೊಂಚಲು"], "bunch"],
+  [["length", "lengths", "lenth", "ಲೆಂತ್", "ಲೆಂಥ್", "ಲೆಂಗ್ತ್", "ಲೆಂತು"], "length"],
+] as [string[], CountKind][]) {
+  for (const w of words) KINDS.set(key(w), kind);
+}
+/** The counter a count word names (plate, piece, box, coil, bag, bunch, dozen, length); packet otherwise. */
+export function countKind(word: string): CountKind | undefined {
+  const u = UNIT_WORDS.get(word);
+  if (u !== "packet" && u !== "piece" && u !== "dozen") return undefined;
+  return KINDS.get(word) ?? (u === "piece" ? "piece" : u === "dozen" ? "dozen" : "packet");
+}
+/** "sq mm" / "square mm" (wire thickness): the word before "mm" */
+const SQUARE = new Set(["sq", "sqr", "square", "ಸ್ಕ್ವೇರ್", "ಸ್ಕ್ವಯರ್"].map(key));
+export function isSquareWord(word: string): boolean {
+  return SQUARE.has(word);
 }
 
 export function isNumberWord(word: string): boolean {
@@ -221,6 +273,11 @@ export function readNumber(words: string[], i: number): { value: number; len: nu
   // "ondu kaalu" → 1¼, "eradu mukkaalu" → 2¾
   if (words[i + len] && (FRACTIONS.get(words[i + len]) ?? 1) < 1 && Number.isInteger(value) && value < 100) {
     value += FRACTIONS.get(words[i + len])!;
+    len++;
+  }
+  // "1 1/2" (written "1 0.5" after clean): 1½ — a whole number then a written fraction
+  if (len === 1 && Number.isInteger(value) && /^0\.\d+$/.test(words[i + 1] ?? "")) {
+    value += parseFloat(words[i + 1]);
     len++;
   }
   // "ondu vare" → 1.5

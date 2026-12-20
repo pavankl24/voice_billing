@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { STARTER_CATALOG } from "./catalog";
 import { keyWords, transliterate } from "./kannada";
 import { readNumber } from "./numbers";
-import { isStopCommand, parsePayment, parseUtterance, type Action } from "./parser";
+import { parsePayment, parseUtterance, type Action } from "./parser";
 
 const parse = (t: string) => parseUtterance(t, STARTER_CATALOG);
 const adds = (t: string) =>
@@ -112,13 +112,13 @@ describe("ignores talk that is not billing", () => {
 describe("commands", () => {
   const types = (t: string) => parse(t).actions.map((a) => a.type);
   it("start / end", () => {
-    expect(types("hey nova bill shuru maadi")).toEqual(["start"]);
+    expect(types("bill shuru maadi")).toEqual(["start"]);
     expect(types("ಬಿಲ್ ಶುರು")).toEqual(["start"]);
     expect(types("bill mugisi")).toEqual(["end"]);
     expect(types("total heli")).toEqual(["end"]);
   });
   it("start and items in one breath", () => {
-    expect(types("hey nova bill shuru eradu kg sakkare")).toEqual(["start", "add"]);
+    expect(types("bill shuru eradu kg sakkare")).toEqual(["start", "add"]);
   });
   it("undo, clear, hold", () => {
     expect(types("kone item cancel")).toEqual(["undo"]);
@@ -180,30 +180,12 @@ describe("rice phrases from the shop test", () => {
   });
 });
 
-describe("stop word", () => {
-  it.each(["Nova stop", "ನೋವಾ ನಿಲ್ಲಿಸು", "hey nova saaku", "ಹೇ ನೋವಾ ಸ್ಟಾಪ್", "mic off"])("%s stops listening", (t) => {
-    expect(isStopCommand(t)).toBe(true);
-  });
-  // the phone often drops "Nova" and hears only "stop": said alone, it pauses too
-  it.each(["stop", "Stop", "ಸ್ಟಾಪ್", "ನಿಲ್ಲಿಸು", "stop stop"])("%s alone stops listening", (t) => {
-    expect(isStopCommand(t)).toBe(true);
-  });
-  it.each(["bus stop hatra", "eradu kg sakkare", "saaku", "ಸಾಕು", "illi stop maadi saaku", ""])("%s does not", (t) => {
-    expect(isStopCommand(t)).toBe(false);
-  });
-});
-
-describe("wake word", () => {
-  it.each([
-    "hey nova", "Hey Nova", "heynova", "ನೋವಾ", "ಹೇ ನೋವಾ", "ಹೇ ನೋವ", "ಹೇನೋವಾ", "ಹೈ ನೋವಾ", "ನೊವಾ", "ಹೇ ನೋವು", "hey noah", "hello nova",
-    "billing start", "start billing", "ಬಿಲ್ಲಿಂಗ್ ಶುರು", "ಹೊಸ ಬಿಲ್", "bill start maadi",
-  ])("%s starts a bill", (t) => {
+describe("starting a bill (no wake word)", () => {
+  it.each(["billing start", "start billing", "ಬಿಲ್ಲಿಂಗ್ ಶುರು", "ಹೊಸ ಬಿಲ್", "bill start maadi"])("%s starts a bill", (t) => {
     expect(parse(t).actions.map((a) => a.type)).toEqual(["start"]);
   });
-  it("Hey Nova followed by items starts and adds", () => {
-    expect(parse("ಹೇ ನೋವಾ ಎರಡು ಕೆಜಿ ಸಕ್ಕರೆ").actions.map((a) => a.type)).toEqual(["start", "add"]);
-  });
-  it.each(["ಏಲಕ್ಕಿ", "elakki", "ಲೆಕ್ಕ", "ನೋವು ಇದೆ", "ಇನ್ನೋವಾ ಕಾರು", "ನೋಡು ಅಣ್ಣ"])("%s does not wake it", (t) => {
+  // the wake and stop words were removed on purpose: they are plain talk now
+  it.each(["hey nova", "Hey Nova", "ಹೇ ನೋವಾ", "Nova stop", "ಏಲಕ್ಕಿ", "ಲೆಕ್ಕ", "ನೋಡು ಅಣ್ಣ"])("%s does nothing special", (t) => {
     expect(parse(t).actions.map((a) => a.type)).not.toContain("start");
   });
   it("ಏಲಕ್ಕಿ with a quantity is cardamom", () => {

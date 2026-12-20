@@ -28,7 +28,7 @@ work, also mixed in one sentence. The app's own number/unit/item code
 (`numbers.ts`, `parser.ts`) turns the tagged words into values, so the model only
 learns *structure*. The hand-written rules stay as the fallback: the model is
 used when it is at least 70 % sure of every word that matters
-(`src/ml/understand.ts`). Commands (Hey Nova, total, hold, cancel, price
+(`src/ml/understand.ts`). Commands (total, hold, cancel, price
 changes, parcel) and "more / less" changes ("ಅದೇ ಅಕ್ಕಿ ಇನ್ನೊಂದು ಕೆಜಿ ಜಾಸ್ತಿ ಮಾಡಿ" →
 +1 kg, `changeQty`, worked out against the bill by `resolveChanges`) always come
 from the rules.
@@ -45,9 +45,11 @@ the same numbers as PyTorch.
 ```powershell
 python -m venv ml\.venv                       # once
 ml\.venv\Scripts\python -m pip install torch --index-url https://download.pytorch.org/whl/cpu numpy
-npx tsx ml/generate.ts 150000                 # labelled sentences → ml/data/ (train, valid, held-out test)
-ml\.venv\Scripts\python ml\train_nlu.py --epochs 10   # → public/models/nlu.bin, nlu.json (~15 min on CPU)
-npx vitest run src/ml                         # parity + accuracy + the 40-sentence check + hotel/companion check + your conversation
+npx tsx ml/generate.ts 300000                 # labelled sentences → ml/data/ (train, valid, held-out test)
+ml\.venv\Scripts\python ml\train_nlu.py --epochs 9 --gate-extra ml/data/gate/test_v3.jsonl ml/data/gate/test_v4.jsonl
+                                              # → public/models/nlu.bin, nlu.json (~25-40 min on CPU)
+npx vitest run src/ml                         # parity + accuracy + the 40-sentence check + hotel/companion check
+                                              # + the five trades (evalTrades.test.ts) + your conversation
 ```
 
 `ml/generate.ts` builds the training sentences from labelled pieces: every item's
@@ -59,8 +61,15 @@ and shop talk (also numbers in chat: "ಅಣ್ಣ 150", "ಐದು ನಿಮಿ
 the veg hotel pack (`src/data/packs/vegHotel.ts`: counts, "ಮೂರು ಪ್ಲೇಟ್", "ಎರಡು ಕಪ್",
 half/full — "ಹಾಫ್ ಮೀಲ್ಸ್", "ಎರಡು ಫುಲ್ ಬಿರಿಯಾನಿ" — and parcel words, which are always
 `O`), "more / less" sentences, casual endings ("ಕೊಡಪ್ಪ", "ಹಾಕ್ಬಿಡು", "ಮಾಡೋ ಹಿಂಗೆ
-ಮಾಡಿ") and hotel chatter ("ಊಟ ಆಯ್ತಾ", "ದೋಸೆ ರೆಡಿನಾ", "ಖಾರ ಕಡಿಮೆ ಮಾಡಿ"), with
-speech-recogniser noise (clipped vowels, e/i swaps, misheard item names like
+ಮಾಡಿ") and hotel chatter ("ಊಟ ಆಯ್ತಾ", "ದೋಸೆ ರೆಡಿನಾ", "ಖಾರ ಕಡಿಮೆ ಮಾಡಿ"); the other trades
+from their packs (`src/data/packs/`): vegetables and fruits ("ಎರಡು ಡಜನ್ ಬಾಳೆಹಣ್ಣು", "ಎರಡು
+ಕಟ್ಟು ಪಾಲಕ್", "ಹತ್ತು ರೂಪಾಯಿ ಕೊತ್ತಂಬರಿ"), non-veg hotel and street food ("ಒಂದು ಕೆಜಿ ಚಿಕನ್
+ಬಿರಿಯಾನಿ", "ಎರಡು ಪೀಸ್ ಕಬಾಬ್", "ಹಾಫ್ ಗೋಬಿ"), bakery ("ಅರ್ಧ ಕೆಜಿ ಮೈಸೂರು ಪಾಕ್") and hardware,
+where a SIZE is an amount word of the item like a count ("[ಅರ್ಧ ಇಂಚು]QN ಪೈಪ್ [ಎರಡು]QP",
+"[two inch]QN screw [ondu box]QP", "[ಹತ್ತು ಮೀಟರ್]QN [ಒಂದೂವರೆ ಎಂಎಂ]QN ವೈರ್") and
+`src/lib/measures.ts` turns it into the variant (the ½" pipe, 1.5 sq mm wire by the metre,
+the 4 litre tin), plus each trade's counter talk ("ಯಾವ ಬ್ರಾಂಡ್ ಬೇಕು", "ಒಂದು ಕವರ್ ಕೊಡಿ",
+"ಕೇಕ್ ಮೇಲೆ ಹೆಸರು ಬರೀರಿ"); with speech-recogniser noise (clipped vowels, e/i swaps, misheard item names like
 "ಮೊಟ್ಟಿ" for ಮೊಟ್ಟೆ, stray words). It also writes `test.jsonl`: 5,000 sentences
 never used in training, for the keep-or-not decision below.
 

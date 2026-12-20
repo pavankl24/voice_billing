@@ -14,6 +14,13 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { MASTER_CATALOG } from "../src/data/masterCatalog";
 import { VEG_HOTEL_PACK } from "../src/data/packs/vegHotel";
+import { VEGETABLES_PACK } from "../src/data/packs/vegetables";
+import { NONVEG_HOTEL_PACK } from "../src/data/packs/nonvegHotel";
+import { STREET_FOOD_PACK } from "../src/data/packs/streetFood";
+import { BAKERY_PACK } from "../src/data/packs/bakery";
+import { HARDWARE_PACK } from "../src/data/packs/hardware";
+import type { PackItem } from "../src/data/packs";
+import { labelMeasure } from "../src/lib/measures";
 import { isFullWord, isHalfWord, isNumberWord, unitOf } from "../src/lib/numbers";
 import { LESS, MORE } from "../src/lib/parser";
 import { STARTER_CATALOG } from "../src/lib/catalog";
@@ -69,15 +76,27 @@ for (const [forms, kind] of [
 // as half and full plates. Names with an amount, "more" or parcel word inside ("full
 // meals", "extra sambar", "plate idli", "by two coffee") are left out of TRAINING so
 // those words always mean the same thing to the model (the app still matches them).
-interface Dish { forms: string[]; unit: "plate" | "cup" | "glass" | "piece"; hf: boolean }
+interface Dish { forms: string[]; unit: "plate" | "cup" | "glass" | "piece"; hf: boolean; kg?: boolean; byPiece?: boolean }
 const plainName = (f: string) => !tokenize(f).some((w) => isNumberWord(w) || unitOf(w) || isFullWord(w) || isHalfWord(w) || MORE.has(w) || LESS.has(w) || /^pars|^parc/.test(w));
-const dishes: Dish[] = VEG_HOTEL_PACK.map((d) => ({
-  forms: [...new Set([d.kn, d.knLatin, d.en, d.hi, ...d.aliases])].filter((f) => f && !tooLong(f) && !/\d/.test(f) && plainName(f)),
+const namesOf = (d: PackItem) => [...new Set([d.kn, d.knLatin, d.en, d.hi, ...d.aliases])].filter((f) => f && !tooLong(f) && !/\d/.test(f) && plainName(f));
+const toDish = (d: PackItem): Dish => ({
+  forms: namesOf(d),
   unit: d.countUnit ?? "plate",
   hf: Boolean(d.sizes?.includes("half")),
-})).filter((d) => d.forms.length > 0);
+  kg: Boolean(d.sizes?.some((x) => /per kg/.test(x))),
+  byPiece: Boolean(d.sizes?.some((x) => /1 piece/.test(x))),
+});
+const dishes: Dish[] = VEG_HOTEL_PACK.map(toDish).filter((d) => d.forms.length > 0);
+/** non-veg hotel and street food dishes (biryani by the kg, kabab by plate or piece) */
+const moreDishes: Dish[] = [...NONVEG_HOTEL_PACK, ...STREET_FOOD_PACK].map(toDish).filter((d) => d.forms.length > 0);
 /** grocery items mostly, hotel dishes sometimes (for removes, corrections and talk) */
-const anyForms = () => (chance(0.3) ? pick(dishes).forms : pick(groups).forms);
+const anyForms = () => {
+  const r = rnd();
+  if (r < 0.22) return pick(dishes).forms;
+  if (r < 0.32) return pick(moreDishes).forms;
+  if (r < 0.42) return pick(tradeItems).forms;
+  return pick(groups).forms;
+};
 
 // numbers as people say them: Kannada (script, Latin, clipped), Hindi, Telugu, digits
 const NUM: Record<number, string[]> = {
@@ -163,10 +182,88 @@ function dishAmount(d: Dish): string {
     if (q < 0.9) return `${pick(["ardha", "ಅರ್ಧ", "half", "ಹಾಫ್"])} ${pick(PLATE)}`;
     return `${n()} ${pick(PLATE)} ${pick([...HALF.slice(0, 2), ...FULL.slice(0, 2)])}`;
   }
+  if (d.kg && r < 0.5) return `${pick(["ardha", "ಅರ್ಧ", "ondu", "ಒಂದು", "1", "ಎರಡು", "eradu", "ಒಂದೂವರೆ"])} ${pick(KG)}`; // "ಅರ್ಧ ಕೆಜಿ ಬಿರಿಯಾನಿ"
+  if (d.byPiece && r < 0.75) return `${n()} ${pick(["piece", "ಪೀಸ್", "pieces", "pcs", ...PLATE])}`; // "ಎರಡು ಪೀಸ್ ಕಬಾಬ್"
   if (r < 0.65) return n();
   if (r < 0.9) return `${n()} ${unitWord}`;
   return unitWord; // "ಪ್ಲೇಟ್ ಇಡ್ಲಿ" = one plate
 }
+
+// ── the other trades: vegetables, bakery, hardware (sizes) ──
+// Each item gets amounts the way that trade says them. Hardware sizes ("ಅರ್ಧ ಇಂಚು", "two inch",
+// "ಒಂದೂವರೆ ಎಂಎಂ", "9 ವ್ಯಾಟ್") are amounts of the item (QN/QP) like a count, never part of its name.
+const INCH = ["inch", "ಇಂಚು", "ಇಂಚ್", "ಇಂಚಿನ", "inches", "inchu"];
+const MMW = ["mm", "ಎಂಎಂ", "ಎಮ್ಎಮ್"];
+const WATT = ["watt", "ವ್ಯಾಟ್", "watts", "W"];
+const AMPW = ["amp", "ಆಂಪಿಯರ್", "ಆಂಪ್", "ampere"];
+const METRE = ["metre", "ಮೀಟರ್", "meter", "ಮೀಟರು", "m"];
+const FEET = ["feet", "ಅಡಿ", "ft", "ಫೀಟ್"];
+const EXTRA_NUM: Record<number, string[]> = {
+  6: ["aaru", "ಆರು", "6", "six"], 9: ["ombattu", "ಒಂಬತ್ತು", "9", "nine"], 11: ["11"], 14: ["14", "ಹದಿನಾಲ್ಕು"], 16: ["hadinaaru", "ಹದಿನಾರು", "16", "sixteen"],
+  18: ["hadinentu", "ಹದಿನೆಂಟು", "18"], 22: ["22", "ippatteradu"], 24: ["24", "ippattnaalku"], 32: ["32", "moovatteradu"], 36: ["36"], 63: ["63"],
+  60: ["60", "aravattu"], 75: ["75"], 90: ["90", "tombattu"], 110: ["110"], 1000: ["saavira", "ಸಾವಿರ", "1000"], 900: ["900"], 1200: ["1200"],
+};
+function numAny(n: number): string {
+  const opts = [...(NUM[n] ?? []), ...(EXTRA_NUM[n] ?? [])];
+  return opts.length ? pick(opts) : String(n);
+}
+/** a fraction or number said before "inch": ½ → "ಅರ್ಧ", 1¼ → "ಒಂದು ಕಾಲು", 1½ → "ಒಂದೂವರೆ" */
+function sizeNumber(v: number): string {
+  const F: Record<string, string[]> = {
+    "0.5": ["ardha", "ಅರ್ಧ", "half", "arda", "1/2", "ಅರ್ಧಾ"], "0.75": ["mukkaalu", "ಮುಕ್ಕಾಲು", "ಮುಕ್ಕಾಲ್", "3/4", "mukkaal", "three fourth"],
+    "0.25": ["kaalu", "ಕಾಲು", "1/4"], "1.25": ["ondu kaalu", "ಒಂದು ಕಾಲು", "sava", "ಸವಾ", "1 1/4"], "1.5": ["ondoovare", "ಒಂದೂವರೆ", "ondu vare", "dedh", "1.5", "one and half"],
+    "2.5": ["eraduvare", "ಎರಡೂವರೆ", "2.5", "dhai"], "0.75x": [],
+  };
+  return F[String(v)] ? pick(F[String(v)]) : numAny(v);
+}
+interface Trade { forms: string[]; amt: () => string; size?: () => string }
+function tradeFrom(it: PackItem, kind: "veg" | "bakery" | "hardware"): Trade | null {
+  const forms = namesOf(it);
+  if (!forms.length) return null;
+  const ms = (it.sizes ?? []).map(labelMeasure);
+  const n = () => num(pick([1, 1, 2, 2, 3, 4, 5, 6, 10]));
+  const has = (f: (m: ReturnType<typeof labelMeasure>) => unknown) => ms.some((m) => f(m));
+  if (it.type === "loose") return { forms, amt: () => looseAmount("kg") };
+  // hardware sizes
+  const inch = ms.filter((m) => m.inch !== undefined).map((m) => m.inch!);
+  const mm = ms.filter((m) => m.mm !== undefined || m.sqmm !== undefined).map((m) => (m.mm ?? m.sqmm)!);
+  const w = ms.filter((m) => m.w !== undefined).map((m) => m.w!);
+  const a = ms.filter((m) => m.amp !== undefined).map((m) => m.amp!);
+  const litres = ms.filter((m) => m.ml !== undefined && !m.per).map((m) => m.ml!);
+  const kgs = ms.filter((m) => m.g !== undefined && !m.per).map((m) => m.g!);
+  let size: (() => string) | undefined;
+  if (inch.length) size = () => `${sizeNumber(pick(inch))} ${pick(INCH)}`;
+  else if (mm.length) size = () => `${sizeNumber(pick(mm))} ${chance(0.15) && has((m) => m.sqmm) ? "sq mm" : pick(MMW)}`;
+  else if (w.length) size = () => `${numAny(pick(w))} ${pick(WATT)}`;
+  else if (a.length) size = () => `${numAny(pick(a))} ${pick(AMPW)}`;
+  else if (litres.length > 1) size = () => { const v = pick(litres); return v >= 1000 ? `${numAny(v / 1000)} ${pick(LITRE)}` : `${numAny(v)} ${pick(ML)}`; };
+  else if (kgs.length > 1 && kind !== "veg") size = () => { const v = pick(kgs); return v >= 1000 ? `${numAny(v / 1000)} ${pick(KG)}` : v === 500 ? `${pick(["ardha", "ಅರ್ಧ", "half"])} ${pick(KG)}` : `${numAny(v)} ${pick(GRAM)}`; };
+  const per = ms.find((m) => m.per);
+  const kinds = ms.map((m) => m.kind).filter(Boolean);
+  const amt = (): string => {
+    const r = rnd();
+    if (per && r < 0.45) {
+      if (per.per === "g") return `${pick(FRACTION_PHRASES.slice(0, 20))} ${pick(KG)}`;
+      if (per.per === "m") return `${numAny(pick([1, 2, 3, 5, 10, 15, 20, 25, 50]))} ${pick(METRE)}`;
+      if (per.per === "ft") return `${numAny(pick([1, 2, 5, 6, 10, 20]))} ${pick(FEET)}`;
+    }
+    if (kinds.includes("bunch") && r < 0.7) return chance(0.5) ? `${n()} ${pick(["ಕಟ್ಟು", "kattu", "bunch", "ಕಂತೆ"])}` : `${num(pick([5, 10, 10, 20, 30]))} ${pick(RUPEE)}`;
+    if (kinds.includes("dozen") && r < 0.75) return `${pick([...NUM[1], ...NUM[2], "ardha", "ಅರ್ಧ"])} ${pick(["dozen", "ಡಜನ್", "dajan", "ಡಜನು"])}`;
+    if (kinds.includes("coil") && r < 0.7) return `${n()} ${pick(["coil", "ಕಾಯಿಲ್", "bundle", "ಬಂಡಲ್"])}`;
+    if (kinds.includes("bag") && r < 0.75) return `${num(pick([1, 2, 5, 10, 20, 50]))} ${pick(["bag", "ಚೀಲ", "ಮೂಟೆ", "ಬ್ಯಾಗ್", "bags"])}`;
+    if (kinds.includes("box") && r < 0.65) return `${n()} ${pick(["box", "ಬಾಕ್ಸ್", "ಡಬ್ಬ", "boxes"])}`;
+    if (kinds.includes("packet") && r < 0.6) return `${n()} ${pick(PACKET)}`;
+    if (kinds.includes("piece") && r < 0.6) return chance(0.5) ? `${n()} ${pick(["piece", "ಪೀಸ್", "pcs"])}` : n();
+    if (has((m) => isLengthLabel(m)) && r < 0.6) return `${n()} ${pick(["length", "ಲೆಂತ್", "lengths"])}`;
+    return n();
+  };
+  return { forms, amt, size };
+}
+const isLengthLabel = (m: ReturnType<typeof labelMeasure>) => (m.m !== undefined || m.ft !== undefined) && !m.per;
+const vegItems = VEGETABLES_PACK.map((i) => tradeFrom(i, "veg")).filter((x): x is Trade => x !== null);
+const bakeryItems = BAKERY_PACK.map((i) => tradeFrom(i, "bakery")).filter((x): x is Trade => x !== null);
+const hardwareItems = HARDWARE_PACK.map((i) => tradeFrom(i, "hardware")).filter((x): x is Trade => x !== null);
+const tradeItems = [...vegItems, ...bakeryItems, ...hardwareItems];
 
 const FILLER = ["anna", "ಅಣ್ಣ", "sir", "ಸರ್", "amma", "ಅಮ್ಮ", "swalpa", "ಸ್ವಲ್ಪ", "please", "guru", "bhai", "nange", "ನಂಗೆ", "nanna", "ನನ್ನ"];
 const GIVE = [
@@ -272,10 +369,12 @@ function correctionSentence(): Piece[] {
   if (r < 0.35) return [item(), P(amountFor(g), "OP"), P(pick(NOT), "O"), P(amountFor(g), "QP"), ...maybe(0.8, pick(CHANGE_END))];
   // "eradu kg alla mooru kg akki"
   if (r < 0.55) return [P(amountFor(g), "ON"), P(pick(NOT), "O"), P(amountFor(g), "QN"), item(), ...maybe(0.4, pick(GIVE))];
+  // (no item named: never "cover" — "ಒಂದು ಕವರ್ ಕೊಡಿ" is asking for a carry bag)
+  const amountNoCover = () => { let a = amountFor(g); while (/cover|ಕವರ್/.test(a)) a = amountFor(g); return a; };
   // "ಬೇಡ, ಅರ್ಧ kg ಸಾಕು" / "illa, 1 kg kodi" — corrects the last line (no item named)
-  if (r < 0.65) return [...maybe(0.3, pick(FILLER)), P(pick(NOT), "O"), P(amountFor(g), "QP"), ...maybe(0.85, pick(CHANGE_END))];
+  if (r < 0.65) return [...maybe(0.3, pick(FILLER)), P(pick(NOT), "O"), P(amountNoCover(), "QP"), ...maybe(0.85, pick(CHANGE_END))];
   // "ಅರ್ಧ kg ಕೊಡಿ" (answering "how much?") — the amount for the item just talked about
-  if (r < 0.72) return [...maybe(0.3, pick(FILLER)), P(amountFor(g), "QP"), P(pick([...CHANGE_END, ...GIVE].filter(Boolean)), "O")];
+  if (r < 0.72) return [...maybe(0.3, pick(FILLER)), P(amountNoCover(), "QP"), P(pick([...CHANGE_END, ...GIVE].filter(Boolean)), "O")];
   // "2 kg ಬೇಡ, 3 kg ಮಾಡಿ" — old and new amount, no item named
   if (r < 0.8) return [P(amountFor(g), "OP"), P(pick(NOT), "O"), P(amountFor(g), "QP"), ...maybe(0.8, pick(CHANGE_END))];
   // "haalu mooru maadi"
@@ -323,6 +422,74 @@ function hotelSentence(): Piece[] {
   return out;
 }
 
+/** One trade line: amount and size in any order ("ಅರ್ಧ ಇಂಚು ಪೈಪ್ ಎರಡು", "two inch screw ondu box", "ಎರಡು ಡಜನ್ ಬಾಳೆಹಣ್ಣು") */
+function tradeLine(t: Trade, style: number): Piece[] {
+  const item = P(pick(t.forms), "I");
+  const amount = t.amt();
+  const size = t.size && chance(0.85) ? t.size() : undefined;
+  const out: Piece[] = [];
+  const r = rnd();
+  const itemFirst = style < 0.55 ? false : style < 0.85 ? true : chance(0.5);
+  if (!size) {
+    if (chance(0.08)) out.push(item); // "ಕೊತ್ತಂಬರಿ ಕೊಡಿ"
+    else if (itemFirst) out.push(item, P(amount, "QP"));
+    else out.push(P(amount, "QN"), item);
+  } else if (r < 0.35) out.push(P(size, "QN"), item, P(amount, "QP")); // ಅರ್ಧ ಇಂಚು ಪೈಪ್ ಎರಡು
+  else if (r < 0.55) out.push(P(amount, "QN"), P(size, "QN"), item); // ಎರಡು ಅರ್ಧ ಇಂಚು ಎಲ್ಬೋ / ಹತ್ತು ಮೀಟರ್ ಒಂದೂವರೆ ಎಂಎಂ ವೈರ್
+  else if (r < 0.7) out.push(item, P(size, "QP"), P(amount, "QP")); // ಪೈಪ್ ಅರ್ಧ ಇಂಚು ಎರಡು
+  else if (r < 0.82) out.push(P(size, "QN"), item); // ಒಂಬತ್ತು ವ್ಯಾಟ್ ಬಲ್ಬ್
+  else if (r < 0.92) out.push(P(size, "QN"), item, P(amount, "QP"), ...maybe(0.5, pick(GIVE)));
+  else out.push(item, P(size, "QP"));
+  out.push(...maybe(0.2, pick(GIVE)));
+  return out;
+}
+
+/** vegetable / bakery / hardware counter orders, one to three items */
+function tradeSentence(pool: Trade[]): Piece[] {
+  const n = pick([1, 1, 1, 2, 2, 3]);
+  const style = rnd();
+  const out: Piece[] = [...maybe(0.15, pick(FILLER))];
+  for (let i = 0; i < n; i++) {
+    if (i > 0) out.push(...(chance(0.6) ? [P(pick(JOIN), "O")] : []));
+    out.push(...tradeLine(pick(pool), style));
+  }
+  out.push(...maybe(0.1, pick(FILLER)));
+  return out;
+}
+/** non-veg hotel and street food orders (same as hotel, other dishes) */
+function moreDishSentence(): Piece[] {
+  const n = pick([1, 1, 2, 2, 3]);
+  const style = rnd();
+  const out: Piece[] = [...maybe(0.12, pick(FILLER))];
+  for (let i = 0; i < n; i++) {
+    const itemFirst = style < 0.65 ? false : style < 0.9 ? true : chance(0.5);
+    const withAmount = style >= 0.9 || !chance(0.1);
+    if (i > 0) out.push(...(withAmount && !itemFirst ? maybe(0.4, pick(JOIN)) : [P(pick(JOIN), "O")]));
+    out.push(...dishLine(pick(moreDishes), itemFirst, withAmount));
+  }
+  if (chance(0.2)) out.push(P(pick(PARCEL_ON), "O"));
+  out.push(...maybe(0.1, pick(GIVE)));
+  return out;
+}
+// counter talk of these trades: never billing
+const TRADE_TALK = [
+  // vegetables
+  "ತಾಜಾ ಇದೆಯಾ", "fresh ideya", "ಹಣ್ಣಾಗಿದೆಯಾ", "ಸಿಹಿ ಇದೆಯಾ", "ಕೊಳೆತು ಹೋಗಿದೆ", "ಇವತ್ತು ರೇಟ್ ಎಷ್ಟು", "ಮಾರ್ಕೆಟ್ ರೇಟ್ ಜಾಸ್ತಿ ಆಗಿದೆ", "ನಾಳೆ ಬರುತ್ತೆ",
+  "ಕವರ್ ಕೊಡಿ", "cover kodi", "ಒಂದು ಕವರ್ ಕೊಡಿ", "ondu cover kodi", "ಚೀಲ ಇದೆಯಾ", "ಕ್ಯಾರಿ ಬ್ಯಾಗ್ ಕೊಡಿ", "carry bag kodi", "ಕವರ್ ಬೇಕಾ", "ಒಂದು ಚೀಲ ಕೊಡಿ",
+  // bakery
+  "ಕೇಕ್ ಮೇಲೆ ಹೆಸರು ಬರೀರಿ", "ಹ್ಯಾಪಿ ಬರ್ತ್‌ಡೇ ಅಂತ ಬರೀರಿ", "happy birthday ante bareyiri", "ಮೊಟ್ಟೆ ಹಾಕಿಲ್ವಾ", "ಎಗ್‌ಲೆಸ್ ಇದೆಯಾ", "ಇವತ್ತಿನದಾ", "ಐದು ಗಂಟೆಗೆ ರೆಡಿ ಮಾಡಿ",
+  "ನಾಳೆ ಸಂಜೆ ಬೇಕು", "ಬಿಸಿ ಬಿಸಿ ಇದೆಯಾ", "ಚಾಕು ಹಾಕಿ", "ಬಾಕ್ಸ್ ಅಲ್ಲಿ ಹಾಕಿ", "box alli haaki",
+  // hardware
+  "ಯಾವ ಬ್ರಾಂಡ್ ಬೇಕು", "yaav brand beku", "ಐಎಸ್ಐ ಮಾರ್ಕ್ ಇದೆಯಾ", "ಗ್ಯಾರಂಟಿ ಇದೆಯಾ", "guarantee ideya", "ಪ್ಲಂಬರ್ ಬರ್ತಾನೆ", "plumber bartaane", "ಮೇಸ್ತ್ರಿ ಹೇಳಿದ್ದಾರೆ",
+  "ಸ್ಯಾಂಪಲ್ ತೋರಿಸಿ", "ಸೈಟ್‌ಗೆ ಡೆಲಿವರಿ ಮಾಡ್ತೀರಾ", "site ge delivery maadtira", "ಶೇಡ್ ಕಾರ್ಡ್ ತೋರಿಸಿ", "ಕಲರ್ ಯಾವುದು", "ಎಲೆಕ್ಟ್ರಿಷಿಯನ್ ನಂಬರ್ ಕೊಡಿ",
+  "ಲೀಕ್ ಆಗ್ತಿದೆ", "leak aagtide", "ವಾಪಸ್ ಕೊಡ್ತೀನಿ", "ಸೈಜ್ ಸರಿ ಇಲ್ಲ", "size sari illa", "ಬದಲಾಯಿಸಿ ಕೊಡಿ",
+  // street food / non-veg
+  "ಖಾರ ಜಾಸ್ತಿ ಹಾಕಿ", "ಈರುಳ್ಳಿ ಹಾಕಬೇಡಿ", "eerulli haakbedi", "ಸ್ವೀಟ್ ಚಟ್ನಿ ಜಾಸ್ತಿ", "ಸ್ಪೂನ್ ಕೊಡಿ", "ಟಿಶ್ಯೂ ಕೊಡಿ", "ಬೋನ್‌ಲೆಸ್ ಇದೆಯಾ", "boneless ideya",
+  "ಮಸಾಲೆ ಕಡಿಮೆ", "ಫ್ರೆಶ್ ಚಿಕನ್ ಆ", "ಎಷ್ಟು ಪೀಸ್ ಬರುತ್ತೆ", "eshtu piece barutte", "ಪುರಿ ಇನ್ನೂ ಹಾಕಿ", "ನಿಂಬೆಹಣ್ಣು ಹಿಂಡಿ",
+];
+// asking about a size ("ಅರ್ಧ ಇಂಚು ಇದೆಯಾ?", "ಎರಡು ಇಂಚು ಸ್ಟಾಕ್ ಇಲ್ಲ"): talk
+const SIZE_TALK: [string, string][] = [["", "ideya"], ["", "ಇದೆಯಾ"], ["", "ಸ್ಟಾಕ್ ಇಲ್ಲ"], ["", "stock illa"], ["", "ಖಾಲಿ ಆಗಿದೆ"], ["", "ಬರುತ್ತಾ"], ["yaav", "beku"]];
+
 /** "ಅದೇ ಅಕ್ಕಿ ಇನ್ನೊಂದು ಕೆಜಿ ಜಾಸ್ತಿ ಮಾಡಿ", "ಸಕ್ಕರೆ ಅರ್ಧ ಕೆಜಿ ಕಮ್ಮಿ ಮಾಡಿ", "ಇನ್ನೊಂದು ಕಾಫಿ", "ಇನ್ನೊಂದು ಕೆಜಿ ಜಾಸ್ತಿ ಮಾಡಿ" */
 function relativeSentence(): Piece[] {
   const hotel = chance(0.35);
@@ -350,6 +517,12 @@ function parcelSentence(): Piece[] {
 
 function talkSentence(): Piece[] {
   const r = rnd();
+  if (r < 0.12) return [P(pick(TRADE_TALK), "O"), ...maybe(0.3, pick(FILLER))];
+  if (r < 0.16) {
+    const t = pick(hardwareItems.filter((x) => x.size));
+    const [before, after] = pick(SIZE_TALK);
+    return [...(before ? [P(before, "O")] : []), P(t.size!(), "O"), ...maybe(0.5, pick(t.forms)), P(after, "O")];
+  }
   if (r < 0.28) return [P(pick(TALK), "O"), ...maybe(0.3, pick(FILLER))];
   if (r < 0.4) return [P(pick(HOTEL_TALK), "O"), ...maybe(0.3, pick(FILLER))];
   if (r < 0.75) {
@@ -414,14 +587,20 @@ function toExample(pieces: Piece[], talk: 0 | 1): Example | null {
 const LEAD_IN = ["ondu nimisha", "ಒಂದು ನಿಮಿಷ", "1 ನಿಮಿಷ", "1 nimisha", "sari", "ಸರಿ", "aaytu", "ಆಯ್ತು", "nodi", "ನೋಡಿ", "houdu", "ಹೌದು", "ok", "hmm", "ಇಲ್ಲಿ ಕೇಳಿ"];
 const withLeadIn = (pieces: Piece[]) => (chance(0.12) ? [P(pick(LEAD_IN), "O"), ...pieces] : pieces);
 
+// Shares: grocery and veg hotel keep the same number of sentences as the 240k set
+// before the other trades (at 300k), the five new trades get the rest.
 function makeOne(): Example | null {
   const r = rnd();
-  if (r < 0.45) return toExample(withLeadIn(addSentence()), 0);
-  if (r < 0.62) return toExample(withLeadIn(hotelSentence()), 0);
-  if (r < 0.74) return toExample(withLeadIn(correctionSentence()), 0);
-  if (r < 0.8) return toExample(withLeadIn(relativeSentence()), 0);
-  if (r < 0.88) return toExample(removeSentence(), 0);
-  if (r < 0.89) return toExample(parcelSentence(), 0);
+  if (r < 0.36) return toExample(withLeadIn(addSentence()), 0);
+  if (r < 0.5) return toExample(withLeadIn(hotelSentence()), 0);
+  if (r < 0.555) return toExample(withLeadIn(moreDishSentence()), 0);
+  if (r < 0.595) return toExample(withLeadIn(tradeSentence(vegItems)), 0);
+  if (r < 0.625) return toExample(withLeadIn(tradeSentence(bakeryItems)), 0);
+  if (r < 0.685) return toExample(withLeadIn(tradeSentence(hardwareItems)), 0);
+  if (r < 0.785) return toExample(withLeadIn(correctionSentence()), 0);
+  if (r < 0.835) return toExample(withLeadIn(relativeSentence()), 0);
+  if (r < 0.9) return toExample(removeSentence(), 0);
+  if (r < 0.908) return toExample(parcelSentence(), 0);
   return toExample(talkSentence(), 1);
 }
 
@@ -466,7 +645,7 @@ writeFileSync(
 
 const tagCount: Record<string, number> = {};
 for (const e of examples) for (const t of e.tags) tagCount[t] = (tagCount[t] ?? 0) + 1;
-console.log(`wrote ${examples.length - nValid} train + ${nValid} valid + ${test.length} held-out test sentences from ${groups.length} items + ${dishes.length} dishes`);
+console.log(`wrote ${examples.length - nValid} train + ${nValid} valid + ${test.length} held-out test sentences from ${groups.length} items + ${dishes.length + moreDishes.length} dishes + ${tradeItems.length} trade items`);
 console.log("tags:", JSON.stringify(tagCount));
 console.log("examples:");
 for (const e of examples.slice(nValid, nValid + 8)) console.log("  ", e.tokens.map((t, i) => `${t}/${e.tags[i]}`).join(" "), e.talk ? "[TALK]" : "");
