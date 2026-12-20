@@ -19,3 +19,4 @@ __pycache__/
 # your own voice recordings stay on this laptop
 voice-tests/*
 !voice-tests/SCRIPT.md
+!voice-tests/TRAIN_SCRIPT.md
