@@ -132,3 +132,11 @@ def test_split_is_stable_and_about_ten_percent():
     test_share = sum(split_for(i) == "test" for i in ids) / len(ids)
     assert 0.07 < test_share < 0.13
     assert [split_for(i) for i in ids[:50]] == [split_for(i) for i in ids[:50]]
+
+
+def test_decoding_loops_are_collapsed():
+    from lekka_asr.engines import collapse_loops, tidy
+
+    assert collapse_loops("ಹತ್ತು ಸಕೆಟ್ ಐಟ್ ಐಟ್ ಐಟ್ ಐಟ್ ಐಟ್") == "ಹತ್ತು ಸಕೆಟ್ ಐಟ್ ಐಟ್"
+    assert collapse_loops("ಒಂದು ಕಾಫಿ ಒಂದು ಟೀ") == "ಒಂದು ಕಾಫಿ ಒಂದು ಟೀ"
+    assert tidy("ಎರಡು ಎರಡು ಎರಡು ಎರಡು ಕೆಜಿ ಅಕ್ಕಿ") == "ಎರಡು ಎರಡು ಕೆಜಿ ಅಕ್ಕಿ"

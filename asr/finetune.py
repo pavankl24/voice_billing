@@ -120,6 +120,12 @@ def main() -> None:
 
     processor = WhisperProcessor.from_pretrained(base)
     model = WhisperForConditionalGeneration.from_pretrained(base).to(device)
+    # The Kannada model ships an old generation config (no language/task tables), which
+    # newer transformers refuse with language=...: take Whisper-small's (same vocabulary).
+    if not getattr(model.generation_config, "lang_to_id", None):
+        from transformers import GenerationConfig
+
+        model.generation_config = GenerationConfig.from_pretrained("openai/whisper-small")
     model.generation_config.forced_decoder_ids = None
     model.config.forced_decoder_ids = None
     tok = processor.tokenizer

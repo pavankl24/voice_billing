@@ -88,7 +88,18 @@ def tidy(text: str) -> str:
     t = _PUNCT_END.sub("", t)
     if _no_punct(t.casefold()) in HALLUCINATIONS:
         return ""
-    return t
+    return collapse_loops(t)
+
+
+def collapse_loops(text: str, keep: int = 2) -> str:
+    """A decoding loop repeats one word ("ಐಟ್ ಐಟ್ ಐಟ್ ಐಟ್ ..."): keep at most `keep` in a row.
+    Real counter speech never says the same word three times running."""
+    out: list[str] = []
+    for w in text.split(" "):
+        if len(out) >= keep and all(x == w for x in out[-keep:]):
+            continue
+        out.append(w)
+    return " ".join(out)
 
 
 def keep_segment(avg_logprob: float, no_speech_prob: float, compression_ratio: float) -> bool:

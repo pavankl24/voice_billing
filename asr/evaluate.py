@@ -27,6 +27,9 @@ from lekka_asr.metrics import edit_distance, score, sound_keys  # noqa: E402
 
 
 def main() -> None:
+    # Windows consoles are not UTF-8 by default: print Kannada without crashing
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--data", type=Path, default=ASR / "data")
     p.add_argument("--split", choices=["test", "train", "all"], default="test")
