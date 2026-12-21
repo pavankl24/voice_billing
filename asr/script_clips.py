@@ -1,4 +1,4 @@
-"""Turn recordings of voice-tests/TRAIN_SCRIPT.md into speech training clips.
+"""Turn recordings of voice-tests/TRAIN_SCRIPT*.md (every round) into speech training clips.
 
     asr\\.venv\\Scripts\\python asr\\script_clips.py              # voice-tests\\train\\NNN.* and NNN-noisy.*
     asr\\.venv\\Scripts\\python asr\\script_clips.py --dir D:\\rec  # another folder
@@ -24,16 +24,19 @@ sys.path.insert(0, str(ASR))
 from lekka_asr import audio  # noqa: E402
 from lekka_asr.clips import load_manifest, split_for, write_wav  # noqa: E402
 
-SCRIPT = REPO / "voice-tests" / "TRAIN_SCRIPT.md"
+SCRIPTS_DIR = REPO / "voice-tests"
+SCRIPT = SCRIPTS_DIR / "TRAIN_SCRIPT.md"
 AUDIO_EXT = {".m4a", ".mp4", ".ogg", ".opus", ".oga", ".mp3", ".wav", ".webm", ".aac", ".flac", ".amr", ".3gp"}
 FILE_RE = re.compile(r"^(\d{3})(-noisy)?$", re.I)
 ROW_RE = re.compile(r"^\|\s*(\d{3})\s*\|\s*([^|]+?)\s*\|")
 
 
-def script_lines(path: Path = SCRIPT) -> dict[str, str]:
-    """'001' -> the Kannada words to say (the part before the Latin hint in brackets)."""
+def script_lines(path: Path | None = None) -> dict[str, str]:
+    """'001' -> the words to say (the part before the Latin hint in brackets), from
+    TRAIN_SCRIPT.md (round 1, 001-150), TRAIN_SCRIPT_2.md (round 2, 151-300), ..."""
+    paths = [path] if path else sorted(SCRIPTS_DIR.glob("TRAIN_SCRIPT*.md"))
     lines: dict[str, str] = {}
-    for row in path.read_text(encoding="utf-8").splitlines():
+    for row in (r for p in paths for r in p.read_text(encoding="utf-8").splitlines()):
         m = ROW_RE.match(row)
         if not m:
             continue

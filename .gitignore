@@ -20,3 +20,4 @@ __pycache__/
 voice-tests/*
 !voice-tests/SCRIPT.md
 !voice-tests/TRAIN_SCRIPT.md
+!voice-tests/TRAIN_SCRIPT_2.md
