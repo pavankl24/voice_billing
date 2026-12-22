@@ -5,9 +5,10 @@ import { RollingNumber, SearchExpand } from "../components/motion";
 import { Icon, Sheet } from "../components/ui";
 import { keyWords } from "../lib/kannada";
 import { money } from "../lib/billing";
+import { daysText, dueOf, dueReminders, reminderTexts, REMIND_AFTER_DAYS } from "../lib/khata";
 import { customerBalance, setState, uid, useStore } from "../lib/store";
 import type { Customer } from "../lib/types";
-import { isValidUpiId, smsLink, upiLink, whatsappLink } from "../lib/upi";
+import { smsLink, whatsappLink } from "../lib/upi";
 import { CustomerPicker } from "./ReviewScreen";
 
 export default function KhataScreen() {
@@ -18,10 +19,11 @@ export default function KhataScreen() {
   const listRef = useRef<HTMLDivElement>(null);
 
   const rows = useMemo(
-    () => state.customers.map((c) => ({ c, bal: customerBalance(state, c.id) })).sort((a, b) => b.bal - a.bal),
-    [state],
+    () => state.customers.map((c) => dueOf(state.khata, c)).map((d) => ({ c: d.customer, bal: d.balance, days: d.days })).sort((a, b) => b.bal - a.bal),
+    [state.customers, state.khata],
   );
   const outstanding = rows.reduce((a, r) => a + Math.max(0, r.bal), 0);
+  const due = useMemo(() => dueReminders(state.khata, state.customers), [state.khata, state.customers]);
   const owing = rows.filter((r) => r.bal > 0);
   const shown = useMemo(() => {
     const k = keyWords(q).join("");
@@ -52,6 +54,25 @@ export default function KhataScreen() {
         />
       </div>
 
+      {due.length > 0 && (
+        <section className="due-card" aria-label="Khata reminders due">
+          <div>
+            <b>{due.length === 1 ? "1 reminder to send" : `${due.length} reminders to send`} · ಬಾಕಿ ನೆನಪಿಸಿ</b>
+            <div className="small muted">Unpaid for {REMIND_AFTER_DAYS} days or more. Your phone opens the message; you press send.</div>
+          </div>
+          {due.slice(0, 3).map((d) => (
+            <div key={d.customer.id} className="due-row">
+              <button type="button" className="due-who" onClick={(e) => setOpen({ c: d.customer, from: rowOf(d.customer.id) ?? e.currentTarget })}>
+                <b>{d.customer.name}</b>
+                <span className="small muted">{money(d.balance)} · {daysText(d.days)}</span>
+              </button>
+              <ReminderLinks customer={d.customer} balance={d.balance} short />
+            </div>
+          ))}
+          {due.length > 3 && <div className="small muted">and {due.length - 3} more; they show here as you send these.</div>}
+        </section>
+      )}
+
       <div className="list-head">
         <SearchExpand value={q} onChange={setQ} placeholder="Search name or phone" label="Search customers">
           <div className="section-title" style={{ margin: 0 }}><Scramble text="Customers · ಗ್ರಾಹಕರು" once="title:customers" /></div>
@@ -66,7 +87,7 @@ export default function KhataScreen() {
           </div>
         )}
         {rows.length > 0 && shown.length === 0 && <div className="empty-card"><div>No customer matches “{q}”</div></div>}
-        {shown.map(({ c, bal }) => (
+        {shown.map(({ c, bal, days }) => (
           <SwipeRow
             key={c.id}
             flip={c.id}
@@ -91,7 +112,7 @@ export default function KhataScreen() {
             <span className="avatar" aria-hidden>{c.name.trim().charAt(0).toUpperCase() || "?"}</span>
             <div className="grow">
               <div className="li-title">{c.name}</div>
-              <div className="small muted">{c.phone ?? "no phone"}</div>
+              <div className="small muted">{c.phone ?? "no phone"}{bal > 0 && days > 0 && ` · unpaid ${daysText(days)}`}</div>
             </div>
             <div style={{ fontWeight: 800, fontSize: 18, color: bal > 0 ? "var(--warn)" : "var(--ok)" }}>
               <RollingNumber value={bal} format={money} />
@@ -103,6 +124,31 @@ export default function KhataScreen() {
       {adding && <CustomerPicker onClose={() => setAdding(false)} onPick={() => setAdding(false)} />}
       {open && <CustomerSheet customer={open.c} from={open.from} settle={open.settle} onClose={() => setOpen(null)} />}
     </div>
+  );
+}
+
+/** Opens the phone's SMS app or WhatsApp with the reminder written; it isn't due again for a week. */
+function ReminderLinks({ customer, balance, short }: { customer: Customer; balance: number; short?: boolean }) {
+  const settings = useStore((s) => s.settings);
+  const text = reminderTexts(customer, balance, settings);
+  const size = short ? "sm" : "grow";
+  // after the link has opened: the row may leave the list, and a removed link opens nothing
+  const reminded = () =>
+    setTimeout(() => setState((s) => ({ ...s, customers: s.customers.map((c) => (c.id === customer.id ? { ...c, remindedAt: Date.now() } : c)) })), 400);
+  return (
+    <>
+      <a
+        className={`btn ${size} ${customer.phone ? "" : "disabled-link"}`}
+        href={customer.phone ? smsLink(text.sms, customer.phone) : undefined}
+        aria-label={`SMS reminder to ${customer.name}`}
+        onClick={reminded}
+      >
+        {short ? "SMS" : "💬 SMS reminder"}
+      </a>
+      <a className={`btn ${size} wa`} href={whatsappLink(text.whatsapp, customer.phone)} target="_blank" rel="noreferrer" aria-label={`WhatsApp reminder to ${customer.name}`} onClick={reminded}>
+        WhatsApp
+      </a>
+    </>
   );
 }
 
@@ -122,14 +168,6 @@ function CustomerSheet({ customer, from, settle, onClose }: { customer: Customer
     pulse(hero.current, 0.8); // the balance card pulses: the payment is in
   };
 
-  const { upiId, shopName } = state.settings;
-  const reminder =
-    `ನಮಸ್ಕಾರ ${customer.name}, ${shopName} ಅಂಗಡಿಯಲ್ಲಿ ನಿಮ್ಮ ಬಾಕಿ ${money(bal)}.\n` +
-    `Hello ${customer.name}, your balance at ${shopName} is ${money(bal)}.` +
-    (isValidUpiId(upiId) ? `\nPay by UPI: ${upiLink(upiId, shopName, bal, "Khata")}` : "");
-  const smsReminder = `${shopName}: Dear ${customer.name}, your balance is Rs${Math.round(bal * 100) / 100}.` +
-    (isValidUpiId(upiId) ? ` Pay by UPI to ${upiId}.` : "") + " Thank you";
-
   return (
     <Sheet title={customer.name} onClose={onClose} from={from}>
       <div className="stack">
@@ -145,12 +183,7 @@ function CustomerSheet({ customer, from, settle, onClose }: { customer: Customer
         </div>
         {bal > 0 && (
           <div className="row">
-            <a className={`btn grow ${customer.phone ? "" : "disabled-link"}`} href={customer.phone ? smsLink(smsReminder, customer.phone) : undefined}>
-              💬 SMS reminder
-            </a>
-            <a className="btn grow wa" href={whatsappLink(reminder, customer.phone)} target="_blank" rel="noreferrer">
-              WhatsApp
-            </a>
+            <ReminderLinks customer={customer} balance={bal} />
           </div>
         )}
         <div className="section-title">History</div>

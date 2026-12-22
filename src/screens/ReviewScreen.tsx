@@ -25,7 +25,7 @@ export default function ReviewScreen({ onSaved }: { onSaved: (b: Bill) => void }
   /** money actually received now (cash/UPI); empty = full amount */
   const [received, setReceived] = useState("");
   const [split, setSplit] = useState<Payments>({ cash: 0, upi: 0, credit: 0 });
-  const [customerId, setCustomerId] = useState<string | undefined>();
+  const [customerId, setCustomerId] = useState<string | undefined>(() => getState().session.customerId);
   const [pickCustomer, setPickCustomer] = useState(false);
   const [suggestName, setSuggestName] = useState("");
   const [qr, setQr] = useState("");
@@ -68,7 +68,7 @@ export default function ReviewScreen({ onSaved }: { onSaved: (b: Bill) => void }
         const t = billTotal(getState().session.lines);
         const owes = method === "credit" || (amount !== undefined && amount < t);
         if (owes && name) findCustomer(name);
-        else if (owes) setPickCustomer(true);
+        else if (owes && !getState().session.customerId) setPickCustomer(true);
       }),
     [],
   );
@@ -95,7 +95,7 @@ export default function ReviewScreen({ onSaved }: { onSaved: (b: Bill) => void }
 
   const save = () => {
     if (!canSave) return;
-    const bill = saveBill(pay, pay.credit > 0 ? customerId : undefined);
+    const bill = saveBill(pay, pay.credit > 0 ? customerId : getState().session.customerId);
     onSaved(bill);
   };
 
@@ -302,7 +302,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
-export function CustomerPicker({ onPick, onClose, initialName = "" }: { onPick: (id: string) => void; onClose: () => void; initialName?: string }) {
+export function CustomerPicker({ onPick, onClose, initialName = "", title = "Khata customer · ಗ್ರಾಹಕ" }: { onPick: (id: string) => void; onClose: () => void; initialName?: string; title?: string }) {
   const customers = useStore((s) => s.customers);
   const state = useStore((s) => s);
   const [q, setQ] = useState(initialName);
@@ -319,7 +319,7 @@ export function CustomerPicker({ onPick, onClose, initialName = "" }: { onPick: 
   };
 
   return (
-    <Sheet title="Khata customer · ಗ್ರಾಹಕ" onClose={onClose}>
+    <Sheet title={title} onClose={onClose}>
       <div className="stack">
         <input className="field" placeholder="Name · ಹೆಸರು" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
         {list.map((c) => (

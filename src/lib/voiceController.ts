@@ -2,8 +2,9 @@
 // and goes to the page that is open: billing, payment, or the Items page.
 import { useSyncExternalStore } from "react";
 import {
-  addHeard, applyActions, billTotal, findProduct, learnAlias, lineNeedingSize, removeLine, startSession, updateLine, variantFromSpeech, type Feedback,
+  addHeard, addUsual, applyActions, billTotal, findProduct, learnAlias, lineNeedingSize, removeLine, startSession, updateLine, variantFromSpeech, type Feedback,
 } from "./billing";
+import { parseUsual, type UsualSpeech } from "./companion";
 import { billKeys, canCommitEarly, reconcile, undoEarly } from "./earlyCommit";
 import { parseItemsCommand, type ItemsCommand } from "./itemsVoice";
 import { keyWords } from "./kannada";
@@ -29,6 +30,8 @@ export interface VoiceState {
   error?: string;
   toast?: Feedback & { id: number };
   pendingPrice?: { product: Product; variant?: Variant; price: number };
+  /** "Ramesh's usual", but several customers have that name: the Bill screen asks which */
+  whichUsual?: string[];
   /** unused since the wake and stop words were removed; kept so the UI type stays stable */
   asleep: boolean;
 }
@@ -120,6 +123,7 @@ function actEarly(text: string, session: number) {
   if (context !== "bill" || vs.asleep || s.session.status !== "active") return;
   if (early && early.session === session) return; // one early commit per phrase; the final reconciles the rest
   if (lineNeedingSize(s)) return;
+  if (parseUsual(text, s.customers, s.products)) return; // waits for the final words
   const u = understand(text, s.products);
   if (u.ignored || !canCommitEarly(text, u.actions)) return;
   const before = s.session.lines;
@@ -199,6 +203,40 @@ function score(r: ParseResult): number {
   return n;
 }
 
+/** Add a customer's usual order to the bill and say what happened. */
+export function billUsual(customerId: string): number {
+  emit({ whichUsual: undefined });
+  const res = addUsual(customerId);
+  const s = getState();
+  const name = s.customers.find((c) => c.id === customerId)?.name ?? "";
+  const n = `${res.added} item${res.added === 1 ? "" : "s"}`;
+  if (!res.kind) toast({ kind: "info", text: `${name}: no earlier bill to repeat yet` });
+  else if (!res.added) toast({ kind: "info", text: `${name}: the usual items are already on the bill` });
+  else toast({ kind: "ok", text: res.kind === "usual" ? `${name} · usual, ${n} · ಮಾಮೂಲಿ` : `${name} · same as last time, ${n}` });
+  if (s.settings.beep) beep(res.added ? "ok" : "warn");
+  return res.added;
+}
+
+export function clearWhichUsual() {
+  emit({ whichUsual: undefined });
+}
+
+/** "ರಮೇಶ್ ಮಾಮೂಲಿ ಹಾಕು" was said. */
+function handleUsual(u: UsualSpeech, text: string) {
+  const onBill = getState().session.customerId;
+  if (u.kind === "customer") addHeard(text, billUsual(u.customerId) ? "added" : "command");
+  else if (u.kind === "noName" && onBill) addHeard(text, billUsual(onBill) ? "added" : "command");
+  else {
+    if (u.kind === "which") emit({ whichUsual: u.customerIds });
+    else {
+      const text = u.kind === "noName" ? "Whose usual? Say the name too · ಯಾರದು?" : `No customer called ${u.name} yet`;
+      toast({ kind: "warn", text });
+    }
+    if (getState().settings.beep) beep("warn");
+    addHeard(text, "waiting");
+  }
+}
+
 /** Handle one finished phrase (from speech, with alternatives, or typed). */
 export function handleSpeech(alternatives: string[], session?: number) {
   let text = alternatives[0] ?? "";
@@ -242,6 +280,17 @@ export function handleSpeech(alternatives: string[], session?: number) {
     }
     addHeard(text, "ignored");
     return;
+  }
+
+  // "Ramesh's usual": a customer's regular order (never while words are already on the bill early)
+  if (!pre) {
+    if (vs.whichUsual) emit({ whichUsual: undefined });
+    const heard = alternatives.map((alt) => ({ alt, u: parseUsual(alt, s.customers, s.products) })).filter((x) => x.u);
+    const hit = heard.find((x) => x.u!.kind === "customer") ?? heard[0];
+    if (hit) {
+      handleUsual(hit.u!, hit.alt);
+      return;
+    }
   }
 
   // A pack waiting for its size ("Surf Excel — which size?"): a reply like

@@ -1,5 +1,6 @@
 // Billing session: applies parsed voice actions to the current bill.
 import { buildItem, forgetAliases, readAtoms, type Action, type ParsedItem } from "./parser";
+import { usualOrder, type Usual } from "./companion";
 import { billSaved, trimOld } from "../ml/learning";
 import { keyWords } from "./kannada";
 import { getState, setState, uid, type State } from "./store";
@@ -132,6 +133,7 @@ export function applyActions(actions: Action[]): ApplyResult {
         break;
       case "clear":
         setLines([]);
+        setBillCustomer(undefined);
         res.feedback.push({ kind: "info", text: "Bill cleared · ಬಿಲ್ ಖಾಲಿ" });
         break;
       case "add":
@@ -187,7 +189,26 @@ export function startSession() {
 }
 
 export function setStatus(status: State["session"]["status"]) {
-  setState((s) => ({ ...s, session: { ...s.session, status } }));
+  // a bill thrown away takes its customer with it
+  setState((s) => ({ ...s, session: { ...s.session, status, customerId: status === "idle" ? undefined : s.session.customerId } }));
+}
+
+/** Who the open bill is for (cash bills too, so the app learns what they usually take). */
+export function setBillCustomer(customerId: string | undefined) {
+  setState((s) => (s.session.customerId === customerId ? s : { ...s, session: { ...s.session, customerId } }));
+}
+
+/** "Ramesh's usual": open a bill for them if needed and add what they usually take, skipping what is on it already. */
+export function addUsual(customerId: string): { added: number; kind?: Usual["kind"] } {
+  if (getState().session.status === "idle") startSession();
+  setBillCustomer(customerId);
+  const s = getState();
+  const usual = usualOrder(s.bills, s.products, customerId);
+  if (!usual) return { added: 0 };
+  const have = new Set(s.session.lines.map((l) => l.productId));
+  const items = usual.items.filter((i) => !have.has(i.product.id));
+  items.forEach(addItem);
+  return { added: items.length, kind: usual.kind };
 }
 
 function setLines(lines: BillLine[]) {
@@ -226,17 +247,21 @@ export function removeLine(id: string) {
   setLines(getState().session.lines.filter((l) => l.id !== id));
 }
 
+/** A bill on hold carries its customer's name when it has one. */
+const billLabel = (s: State, n: number) => s.customers.find((c) => c.id === s.session.customerId)?.name ?? `Bill ${n}`;
+
 export function parkCurrent() {
   setState((s) => {
     if (!s.session.lines.length) return s;
-    const n = s.session.parked.length + 1;
+    const label = billLabel(s, s.session.parked.length + 1);
     return {
       ...s,
       session: {
         ...s.session,
         lines: [],
         startedAt: undefined,
-        parked: [...s.session.parked, { id: uid(), label: `Bill ${n}`, lines: s.session.lines, createdAt: Date.now() }],
+        customerId: undefined,
+        parked: [...s.session.parked, { id: uid(), label, lines: s.session.lines, createdAt: Date.now(), customerId: s.session.customerId }],
       },
     };
   });
@@ -248,9 +273,9 @@ export function resumeParked(id: string) {
     if (!p) return s;
     let parked = s.session.parked.filter((b) => b.id !== id);
     if (s.session.lines.length) {
-      parked = [...parked, { id: uid(), label: `Bill ${parked.length + 2}`, lines: s.session.lines, createdAt: Date.now() }];
+      parked = [...parked, { id: uid(), label: billLabel(s, parked.length + 2), lines: s.session.lines, createdAt: Date.now(), customerId: s.session.customerId }];
     }
-    return { ...s, session: { ...s.session, status: "active", lines: p.lines, parked } };
+    return { ...s, session: { ...s.session, status: "active", lines: p.lines, parked, customerId: p.customerId } };
   });
 }
 
@@ -310,7 +335,7 @@ export function saveBill(payments: Payments, customerId?: string): Bill {
       !st.settings.practice && payments.credit > 0 && customerId
         ? [...st.khata, { id: uid(), customerId, createdAt: bill.createdAt, amount: payments.credit, billId: bill.id }]
         : st.khata,
-    session: { ...st.session, status: "idle", lines: [], startedAt: undefined },
+    session: { ...st.session, status: "idle", lines: [], startedAt: undefined, customerId: undefined },
   }));
   return bill;
 }

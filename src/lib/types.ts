@@ -72,6 +72,8 @@ export interface Customer {
   id: string;
   name: string;
   phone?: string;
+  /** when a khata reminder was last opened to send (see khata.ts) */
+  remindedAt?: number;
 }
 
 export interface KhataEntry {
@@ -106,6 +108,8 @@ export interface Settings {
   shopTypes: ShopType[];
   /** Hotels: extra charge for parcel (take-away). Missing = no parcel charge. See parcel.ts */
   parcel?: ParcelSetting;
+  /** Show items often bought together with the ones on the bill (companion.ts) */
+  suggest: boolean;
 }
 
 /** off: no parcel charge · bill: one charge per bill · plate: a charge per plate/cup */

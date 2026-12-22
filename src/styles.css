@@ -1239,3 +1239,32 @@ button:active > .tick-box { transform: scale(1.18, .84); transition-duration: .1
 }
 /* icons drawn without a size (nav icons) keep a button-sized box inside buttons */
 .btn svg:not([width]) { width: 20px; height: 20px; }
+
+/* ───────────── companion: who the bill is for, what comes next, khata reminders ───────────── */
+.cust-btn { width: 44px; height: 44px; flex: none; }
+.cust-strip {
+  display: flex; align-items: center; gap: 10px; margin: 0 16px 6px; padding: 6px 4px 6px 12px; min-height: 52px;
+  background: var(--accent-soft); border-radius: var(--card-radius); font-size: 15px;
+}
+.cust-strip .who { flex: 1; min-width: 0; }
+.cust-strip .who b, .cust-strip .who span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cust-strip .owes { color: var(--warn); font-size: 13px; font-weight: 700; }
+.cust-strip .btn.sm { min-height: 44px; }
+.next-items { display: flex; align-items: center; gap: 10px; padding: 0 16px 8px; }
+.next-items > .small { flex: none; font-size: 12px; line-height: 1.3; }
+.next-items .chips { flex: 1; min-width: 0; }
+.next-items .chip { min-height: 44px; border-style: dashed; }
+.next-items .chip svg { width: 16px; height: 16px; color: var(--accent-text); }
+.due-card {
+  display: flex; flex-direction: column; gap: 10px; margin: 12px 0; padding: 13px 14px; border-radius: var(--card-radius);
+  background: var(--warn-soft); border: 1px solid var(--warn-line); color: var(--text);
+}
+.due-card .muted { color: var(--text); opacity: .8; }
+.due-row { display: flex; align-items: center; gap: 8px; }
+.due-who { flex: 1; min-width: 0; min-height: 44px; padding: 0; background: none; border: 0; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.due-who b, .due-who span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.due-row .btn.sm { padding: 0 11px; }
+.nav-count {
+  position: absolute; top: 3px; left: calc(50% + 8px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
+  display: grid; place-items: center; background: var(--warn); color: var(--surface); font-size: 11px; font-weight: 800;
+}

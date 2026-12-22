@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { BillCustomer, CustomerButton, NextItems } from "../components/BillCompanion";
 import BarcodeLink from "../components/BarcodeLink";
 import NewItemOffer from "../components/NewItemOffer";
 import Scanner from "../components/Scanner";
@@ -195,12 +196,13 @@ export default function BillScreen({ onOpenSettings }: { onOpenSettings?: (focus
         />
       )}
 
-      {(session.lines.length > 0 || (food && session.status === "active")) && (
+      {(session.lines.length > 0 || session.status === "active") && (
         <div className="bill-head">
           <div className="grow">
             <b>{itemCount === 1 ? "1 item" : `${itemCount} items`}</b>
-            {!food && <span className="muted small"> · tap to fix · swipe ← for more</span>}
+            {!food && session.lines.length > 0 && <span className="muted small"> · tap to fix</span>}
           </div>
+          <CustomerButton />
           {food && (
             <button
               type="button"
@@ -219,6 +221,8 @@ export default function BillScreen({ onOpenSettings }: { onOpenSettings?: (focus
           </HoldButton>}
         </div>
       )}
+
+      <BillCustomer />
 
       <div className="bill-lines" ref={linesRef}>
         {session.lines.length === 0 ? (
@@ -290,6 +294,8 @@ export default function BillScreen({ onOpenSettings }: { onOpenSettings?: (focus
           </div>
         </div>
       )}
+
+      {!sizeLine && <NextItems />}
 
       <NewItemOffer />
 

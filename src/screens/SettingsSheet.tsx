@@ -331,6 +331,12 @@ export default function SettingsSheet({ onClose, focus }: { onClose: () => void;
         <Toggle on={s.beep} onChange={(v) => updateSettings({ beep: v })} title="Beep when an item is added" />
         <Toggle on={s.speakTotal} onChange={(v) => updateSettings({ speakTotal: v })} title="Say the total out loud" />
         <Toggle
+          on={s.suggest}
+          onChange={(v) => updateSettings({ suggest: v })}
+          title="Suggest the next item · ಮುಂದಿನ ಸಾಮಾನು"
+          sub="While billing, shows what your customers often buy together with the items on the bill. Learned from your own bills, on this phone. Nothing is added unless you tap it."
+        />
+        <Toggle
           on={s.practice}
           onChange={(v) => updateSettings({ practice: v })}
           title="Practice mode · ಅಭ್ಯಾಸ"

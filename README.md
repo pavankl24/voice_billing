@@ -52,6 +52,12 @@ from a single React/TypeScript code base that also runs as a Progressive Web App
   the bill on later scans. Product details can be looked up from Open Food Facts.
 - Alias learning: names the shopkeeper uses for an item are learned from corrections.
 
+**Companion** (learned from the shop's own bills, on the phone)
+- "Ramesh's usual" / "ರಮೇಶ್ ಮಾಮೂಲಿ ಹಾಕು": fills in what a regular customer usually takes.
+- Suggests items often bought together with the ones on the bill; one tap adds them.
+- Khata reminders: lists who has owed money for 15 days or more, with a ready SMS or
+  WhatsApp message that the shopkeeper sends.
+
 **Reporting**
 - Daily sales summary, bill review and customer credit balances.
 

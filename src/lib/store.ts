@@ -12,6 +12,7 @@ export interface ParkedBill {
   label: string;
   lines: BillLine[];
   createdAt: number;
+  customerId?: string;
 }
 
 export interface HeardEntry {
@@ -32,6 +33,8 @@ export interface State {
     status: SessionStatus;
     lines: BillLine[];
     startedAt?: number;
+    /** who the open bill is for, when the shopkeeper said or picked it */
+    customerId?: string;
     parked: ParkedBill[];
     heard: HeardEntry[];
   };
@@ -54,6 +57,7 @@ export const DEFAULT_SETTINGS: Settings = {
   cloudBackup: true,
   // older phones have no shop type saved: they were all set up as grocery shops
   shopTypes: ["grocery"],
+  suggest: true,
 };
 
 function initial(): State {

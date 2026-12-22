@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { EarMark } from "./components/Logo";
 import MicBanner, { useMicState } from "./components/MicBanner";
 import { bump, calm, useRubberBand } from "./components/feel";
@@ -12,6 +12,7 @@ import { askForMic } from "./lib/micPermission";
 import { loadModel } from "./ml/nlu";
 import { AuthProvider, useAuth } from "./lib/auth";
 import "./lib/parcel"; // keeps a per-plate parcel charge in step with the bill
+import { dueReminders } from "./lib/khata";
 import { isUntouchedStarter, shopTypesOf } from "./lib/shopSetup";
 import { getState, updateSettings, useStore } from "./lib/store";
 import type { Bill } from "./lib/types";
@@ -122,6 +123,10 @@ function Main() {
     if (listens && settings.setupDone && mic === "granted") autoListen();
   }, [tab, settings.setupDone, mic, billing]);
 
+  // khata dues to remind about: a small count on the Khata tab (looked at again on every tab change)
+  const khata = useStore((s) => s.khata);
+  const customers = useStore((s) => s.customers);
+  const dueCount = useMemo(() => dueReminders(khata, customers).length, [khata, customers, tab]);
   const inReview = status === "review" && tab === "bill";
   // while the mic is listening to an open bill, the rest of the app quietens a little
   const focusDock = tab === "bill" && status === "active" && voice.status === "listening" && !voice.asleep;
@@ -196,6 +201,7 @@ function Main() {
               }}
             >
               <t.icon />
+              {t.id === "khata" && dueCount > 0 && <span className="nav-count" aria-label={`${dueCount} khata reminders due`}>{dueCount > 9 ? "9+" : dueCount}</span>}
               <b>{t.en}</b>
             </button>
           ))}
