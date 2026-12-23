@@ -21,7 +21,10 @@ Legend: **[Owner]** = only the account owner can do it (identity, payment, keys)
    **SHA-1/SHA-256 fingerprints** to the Firebase project: the debug key, your upload key, and the
    **Play App Signing key** (shown in Play Console → *Test and release → App integrity*). Check that
    the plugin version supports Capacitor 9 before you install it.
-2. **Phone-number OTP uses web reCAPTCHA** (`RecaptchaVerifier` + `signInWithPhoneNumber`). Inside the
+2. **Phone-number OTP: code done, setup left.** The Android app now uses the native plugin
+   (`src/lib/nativeOtp.ts`). It still needs `google-services.json`, the SHA fingerprints and the Blaze
+   plan ([steps](MESSAGES.md)), then a test on a real phone. Background: the web version uses reCAPTCHA
+   (`RecaptchaVerifier` + `signInWithPhoneNumber`). Inside the
    WebView the page origin is `https://localhost`, and invisible reCAPTCHA may fail or show a
    challenge. It may also need `localhost` to stay in Firebase *Authorized domains*. Test it on a
    real phone. The safer fix is the same native plugin (`signInWithPhoneNumber()` there uses the native
@@ -228,7 +231,7 @@ is not "sharing". **Ephemeral** means kept in memory only and thrown away after 
 | Personal info → **User IDs** | Firebase user ID | Yes | No | Optional | No | Account management |
 | Audio → **Voice or sound recordings** | Speech sent to the phone's speech recogniser (Google) or the shop's own Opeska speech server | Yes (to be safe) | No | Optional (bills can be typed) | **Yes**, processed in memory | App functionality |
 | Device or other IDs / IP address | Firebase Auth collects IP and user agent to prevent abuse ([Firebase disclosure][fb-disclosure]) | Follow Firebase's guidance | No | Optional | No | Fraud prevention, security; Account management |
-| Customers' **names and phone numbers**, bills, prices, khata balances | Typed by the shopkeeper | **No**, stored on the device only | No (SMS/WhatsApp sending is started by the user) | — | — | — |
+| Customers' **names and phone numbers**, bills, prices, khata balances | Typed by the shopkeeper; cloud backup when signed in | **Yes** (backup; and with automatic bills the customer's number, shop name, items and amounts go through Opeska's message server) | No (Firebase, Cloudflare, MSG91 and WhatsApp act as service providers; confirm before submitting) | Optional | No | App functionality |
 | Saved voice clips + corrected text ("Save voice clips", off by default) | On the device | **No** while on the phone. See the note below about export. | — | Optional | — | — |
 | Shopkeeper **voiceprint** (numbers, not audio) | On the device or the shop's own server | **No** (the developer never receives it) | No | Optional | — | — |
 | Learning data (sentences heard, corrections) | On the device | **No** unless exported | — | — | — | — |

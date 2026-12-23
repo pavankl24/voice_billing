@@ -74,6 +74,8 @@ export interface Customer {
   phone?: string;
   /** when a khata reminder was last opened to send (see khata.ts) */
   remindedAt?: number;
+  /** agreed to get every bill by SMS / WhatsApp: sent by itself when the bill is saved */
+  autoBill?: boolean;
 }
 
 export interface KhataEntry {
@@ -110,6 +112,9 @@ export interface Settings {
   parcel?: ParcelSetting;
   /** Show items often bought together with the ones on the bill (companion.ts) */
   suggest: boolean;
+  /** How bills go out through Opeska's message server (sendBill.ts) */
+  sendSms: boolean;
+  sendWhatsapp: boolean;
 }
 
 /** off: no parcel charge · bill: one charge per bill · plate: a charge per plate/cup */

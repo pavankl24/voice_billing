@@ -2,14 +2,17 @@ import { useEffect, useMemo, useState } from "react";
 import { bump, calm, pulse, useCalm } from "../components/feel";
 import { CheckDraw, IconSwap, More, Scramble } from "../components/fx";
 import { burstRewards, ProgressButton, RollingNumber, Segmented } from "../components/motion";
-import { Icon, Sheet } from "../components/ui";
+import { Icon, Sheet, Toggle } from "../components/ui";
+import { useAuth } from "../lib/auth";
 import { billText, billTotal, findProduct, money, qtyText, saveBill, setStatus, smsText } from "../lib/billing";
 import { keyWords, similarity } from "../lib/kannada";
 import { customerBalance, getState, setState, uid, updateSettings, useStore } from "../lib/store";
 import type { Bill, Payments } from "../lib/types";
+import { indianMobile } from "../lib/phone";
+import { channelsOf, messagesReady, resultText, sendBill, sendsItself, stillToSend, type Results } from "../lib/sendBill";
 import { isValidUpiId, smsLink, upiLink, upiQr, whatsappLink } from "../lib/upi";
 import { lineNeedsPrice } from "../lib/shopSetup";
-import { onVoicePayment } from "../lib/voiceController";
+import { onVoicePayment, toast } from "../lib/voiceController";
 
 type Mode = "cash" | "upi" | "credit" | "split";
 
@@ -343,6 +346,9 @@ export function CustomerPicker({ onPick, onClose, initialName = "", title = "Kha
   );
 }
 
+/** Bills already sent by themselves (the server also refuses to send one twice). */
+const autoSent = new Set<string>();
+
 export function DoneSheet({ bill, onClose }: { bill: Bill; onClose: () => void }) {
   const state = useStore((s) => s);
   const customer = state.customers.find((c) => c.id === bill.customerId);
@@ -351,6 +357,13 @@ export function DoneSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
   // the headline scrambles in while saving is new; once routine it just appears
   const fresh = useCalm("save", { daily: true, fresh: 4, settled: 15 }) >= 0.6;
   const okPhone = digits.length >= 10;
+  const { user } = useAuth();
+  // Opeska can send it by itself: message server set up, signed in, and SMS or WhatsApp on
+  const direct = messagesReady && user?.via !== "demo" && !bill.practice && channelsOf(state).length > 0;
+  const [sending, setSending] = useState(false);
+  const [results, setResults] = useState<Results>({});
+  const [sent, setSent] = useState<{ ok: boolean; text: string } | null>(null);
+  const left = stillToSend(channelsOf(state), results);
 
   // remember a khata customer's number for next time
   const rememberPhone = () => {
@@ -358,6 +371,29 @@ export function DoneSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
       setState((s) => ({ ...s, customers: s.customers.map((c) => (c.id === customer.id ? { ...c, phone: phone.trim() } : c)) }));
     }
   };
+
+  const send = async () => {
+    setSending(true);
+    setSent(null);
+    rememberPhone();
+    const result = await sendBill(bill, state, phone, left).then(
+      (r) => {
+        const all = { ...results, ...r };
+        setResults(all);
+        return resultText(all);
+      },
+      (e: Error) => ({ ok: false, text: e.message }),
+    );
+    setSent(result);
+    setSending(false);
+    // the sheet may be closed by now: say it there too when the bill didn't go
+    if (!result.ok) toast({ kind: "warn", text: `Bill for ${customer?.name ?? phone}: ${result.text}` });
+  };
+  useEffect(() => {
+    if (!direct || !sendsItself(bill, customer) || autoSent.has(bill.id)) return;
+    autoSent.add(bill.id);
+    void send();
+  }, []);
 
   return (
     <Sheet onClose={onClose}>
@@ -373,8 +409,31 @@ export function DoneSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
       </div>
       <div className="stack">
         <label className="lbl" style={{ margin: 0 }}>Send the bill to the customer? (optional)</label>
-        <input className="field" inputMode="tel" placeholder="Customer mobile number" value={phone} onChange={(e) => setPhone(e.target.value)} />
-        <div className="row">
+        <input className="field" inputMode="tel" placeholder="Customer mobile number" value={phone} disabled={sending} onChange={(e) => {
+          setPhone(e.target.value);
+          setResults({}); // another number: nothing has gone to it yet
+          setSent(null);
+        }} />
+        {direct && (
+          <>
+            <button type="button" className="btn ok block" disabled={sending || !left.length || !indianMobile(phone)} onClick={() => void send()}>
+              {sending ? "Sending…" : sent?.ok ? "✓ Bill sent" : "Send bill · ಬಿಲ್ ಕಳುಹಿಸಿ"}
+            </button>
+            {sent && <div className={`note ${sent.ok ? "" : "warn"}`} role="status">{sent.text}{!sent.ok && <div className="small">You can also send it from your own phone, below.</div>}</div>}
+            {customer && (
+              <Toggle
+                on={Boolean(customer.autoBill)}
+                onChange={(v) => {
+                  rememberPhone();
+                  setState((s) => ({ ...s, customers: s.customers.map((c) => (c.id === customer.id ? { ...c, autoBill: v } : c)) }));
+                }}
+                title={`Send ${customer.name} every bill by itself`}
+                sub="Turn on only if the customer agreed to get bills this way."
+              />
+            )}
+          </>
+        )}
+        {(!direct || (sent && !sent.ok)) && <div className="row">
           <a
             className={`btn grow ${okPhone ? "" : "disabled-link"}`}
             href={okPhone ? smsLink(smsText(bill, state), phone) : undefined}
@@ -391,10 +450,10 @@ export function DoneSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
           >
             WhatsApp
           </a>
-        </div>
+        </div>}
         <button className="btn primary block next-bill" onClick={onClose}>Next bill</button>
         <More label="More · print, how SMS works">
-          <div className="small muted">SMS works on every phone, even without WhatsApp. Your phone's SMS app opens with the bill ready; you press send.</div>
+          <div className="small muted">{direct ? "Opeska sends the bill from its own number. A bill is never sent twice to the same number." : "SMS works on every phone, even without WhatsApp. Your phone's SMS app opens with the bill ready; you press send."}</div>
           <button className="btn block" onClick={() => printBill(billText(bill, state))}>🖨 Print</button>
         </More>
       </div>

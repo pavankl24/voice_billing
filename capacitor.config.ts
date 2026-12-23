@@ -10,6 +10,10 @@ const config: CapacitorConfig = {
     // keep the shop's data when the app is updated; no mixed http content
     allowMixedContent: false,
   },
+  plugins: {
+    // OTP login: Android sends the code, the web Firebase login checks it (src/lib/nativeOtp.ts)
+    FirebaseAuthentication: { skipNativeAuth: true, providers: ["phone"] },
+  },
 };
 
 export default config;

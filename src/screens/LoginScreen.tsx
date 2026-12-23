@@ -77,12 +77,18 @@ export default function LoginScreen() {
             </ProgressButton>
           </div>
         ) : (
+          <>
+          <div className="small muted">
+            OTP sent to {phone}.{" "}
+            <button type="button" className="link-btn" onClick={() => { setSent(false); setOtp(""); setErr(""); }}>Change number or get a new OTP</button>
+          </div>
           <div className="row">
-            <input className="field" inputMode="numeric" aria-label="6-digit OTP" placeholder="6-digit OTP" value={otp} onChange={(e) => setOtp(e.target.value)} autoFocus />
+            <input className="field" inputMode="numeric" autoComplete="one-time-code" maxLength={6} aria-label="6-digit OTP" placeholder="6-digit OTP" value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} autoFocus />
             <ProgressButton className="btn primary" doneLabel="Verified" disabled={busy || otp.length < 6} onRun={() => run(() => verifyOtp(otp))}>
               Verify
             </ProgressButton>
           </div>
+          </>
         )}
 
         <button className="btn primary block" onClick={signInDemo}>Try the demo · ಡೆಮೊ</button>

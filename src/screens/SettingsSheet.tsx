@@ -9,6 +9,7 @@ import { Icon, Sheet, Toggle } from "../components/ui";
 import { firebaseReady, useAuth } from "../lib/auth";
 import { isFoodShop, shopTypesOf } from "../lib/shopSetup";
 import { resetAll, updateSettings, useStore } from "../lib/store";
+import { messagesReady } from "../lib/sendBill";
 import type { ParcelSetting } from "../lib/types";
 import { useSyncStatus } from "../lib/syncStatus";
 import { setThemeMode, useThemeMode, type ThemeMode } from "../lib/theme";
@@ -360,6 +361,14 @@ export default function SettingsSheet({ onClose, focus }: { onClose: () => void;
 
         <Learning />
         </More>
+
+        {messagesReady && (
+          <>
+            <div className="section-title">Bills to customers · ಬಿಲ್ ಕಳುಹಿಸಿ</div>
+            <Toggle on={s.sendSms} onChange={(v) => updateSettings({ sendSms: v })} title="Send by SMS" sub="Opeska sends the shop name, total and amount paid. Your phone's SMS app doesn't open." />
+            <Toggle on={s.sendWhatsapp} onChange={(v) => updateSettings({ sendWhatsapp: v })} title="Send by WhatsApp" sub="The same, with the list of items. WhatsApp doesn't open on your phone." />
+          </>
+        )}
 
         <div className="note small">
           🔒 Privacy: no recordings unless “Save voice clips” is on. Bills are kept on this phone and, with cloud backup on, in your own

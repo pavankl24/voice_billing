@@ -1,0 +1,25 @@
+# Opeska's message server on Cloudflare Workers. Secret keys are NOT kept here:
+# they are typed once with `npx wrangler secret put NAME` (see docs/MESSAGES.md).
+name = "opeska-messages"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[vars]
+# Firebase console → Project settings → Project ID (the same as VITE_FIREBASE_PROJECT_ID)
+FIREBASE_PROJECT_ID = ""
+# The app itself: the Android app is https://localhost. Add the web address when it is live.
+ALLOWED_ORIGINS = "https://localhost,http://localhost:5180"
+# Messages a day, so a mistake or a misused account can't run up a big bill
+SHOP_DAILY = "300"
+CUSTOMER_DAILY = "6"
+TOTAL_DAILY = "2000"
+WHATSAPP_TEMPLATE = "opeska_bill"
+WHATSAPP_LANG = "en"
+
+[[durable_objects.bindings]]
+name = "COUNTER"
+class_name = "Counter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Counter"]

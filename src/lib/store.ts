@@ -58,6 +58,8 @@ export const DEFAULT_SETTINGS: Settings = {
   // older phones have no shop type saved: they were all set up as grocery shops
   shopTypes: ["grocery"],
   suggest: true,
+  sendSms: true,
+  sendWhatsapp: true,
 };
 
 function initial(): State {

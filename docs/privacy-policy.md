@@ -94,10 +94,18 @@ has its own [privacy policy](https://world.openfoodfacts.org/privacy).
 
 ## 8. Sending bills to customers
 
-You can send a bill to a customer by **SMS or WhatsApp**. Opeska opens your phone's own SMS or WhatsApp
-app with the bill text ready; the message is only sent when you send it from that app. The customer's
-phone number and the bill text are then handled by your SMS provider or WhatsApp under their own
-policies.
+You can send a bill to a customer by **SMS or WhatsApp** in two ways:
+
+- **From Opeska (when signed in).** When you press "Send bill", or for customers you have switched on
+  "Send every bill by itself", the app sends the customer's phone number, the shop name, the items and
+  the amounts to Opeska's message server (run on Cloudflare). It passes them to **MSG91** (SMS) and to
+  **WhatsApp Business** (Meta), which deliver the message under their own policies. The server does not
+  store the bill or the phone number. It keeps scrambled codes (hashes) of numbers and bills and daily
+  counts, to avoid sending a bill twice and to limit misuse.
+- **From your own phone.** Opeska opens your phone's own SMS or WhatsApp app with the bill text ready,
+  and nothing is sent until you send it from that app.
+
+Turn on automatic bills only for customers who have agreed to receive them.
 
 ## 9. What we do not do
 
@@ -111,7 +119,7 @@ policies.
 | --- | --- |
 | Microphone (`RECORD_AUDIO`) | Voice billing while the app is open |
 | Camera (`CAMERA`) | Scanning product barcodes |
-| Internet | Optional sign-in and cloud backup, speech recognition, barcode lookups, optional shop speech server |
+| Internet | Optional sign-in and cloud backup, sending bills, speech recognition, barcode lookups, optional shop speech server |
 
 You can refuse or withdraw the microphone and camera permissions in Android Settings; the rest of the
 app keeps working (you can type bills instead).
