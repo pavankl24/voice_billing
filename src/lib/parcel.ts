@@ -40,7 +40,7 @@ function parcelProduct(charge: number): Product {
   return {
     id: PARCEL_ID,
     name: "Parcel charge",
-    kn: "ಪಾರ್ಸೆಲ್ ಶುಲ್ಕ",
+    kn: "",
     aliases: [],
     type: "packed",
     variants: [{ id: VARIANT_ID, label: "parcel", size: 0, price: charge }],

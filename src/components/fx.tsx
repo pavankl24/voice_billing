@@ -1,12 +1,10 @@
-// Opeska motion pieces, part two: icon morph, text scramble, drawn check mark, toast pile,
-// avatar fan, swipe rows with drag-to-reorder, held-bill carousel, swipe pager and the
-// "More" disclosure. Transform, opacity, clip-path and filter only; reduced motion makes
-// every one of them instant (gestures still work).
+// Shared pieces: icon change, drawn check mark, message bar, rows that slide and lift, held-bill
+// carousel, swipe pager and the "More" disclosure. With reduced motion every change is instant.
 import {
   useEffect, useLayoutEffect, useRef, useState,
-  type CSSProperties, type PointerEvent as RPointerEvent, type ReactNode, type RefObject,
+  type PointerEvent as RPointerEvent, type ReactNode, type RefObject,
 } from "react";
-import { flushSync } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { rubber, springBack } from "./feel";
 import { haptic, reducedMotion } from "./base";
 
@@ -50,84 +48,6 @@ export function IconSwap({ k, children, className = "" }: { k: string; children:
   );
 }
 
-// ───────────────────────── text scramble ─────────────────────────
-
-const GLYPHS = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghkmnpqrstuvwxyz0123456789";
-const LATIN = /[A-Za-z0-9]/;
-const SEEN_KEY = "opeska-motion-seen";
-
-function seenBefore(id: string): boolean {
-  try {
-    return (JSON.parse(sessionStorage.getItem(SEEN_KEY) || "[]") as string[]).includes(id);
-  } catch {
-    return false;
-  }
-}
-function markSeen(id: string) {
-  try {
-    const all = JSON.parse(sessionStorage.getItem(SEEN_KEY) || "[]") as string[];
-    if (!all.includes(id)) sessionStorage.setItem(SEEN_KEY, JSON.stringify([...all, id].slice(-80)));
-  } catch {
-    /* no session storage: scramble every time */
-  }
-}
-
-/**
- * A headline that resolves from scrambled letters into its text. Only Latin letters and
- * digits scramble; Kannada (and every other character) stays still. With `once`, it only
- * scrambles the first time that id appears in this session.
- */
-export function Scramble({ text, once, ms = 560, off = false, className = "" }: {
-  text: string;
-  once?: string;
-  ms?: number;
-  /** show the text plainly (e.g. when the interaction has become routine) */
-  off?: boolean;
-  className?: string;
-}) {
-  const live = useRef<HTMLSpanElement>(null);
-  const [skip] = useState(() => off || reducedMotion() || (once !== undefined && seenBefore(once)));
-  useLayoutEffect(() => {
-    const el = live.current;
-    if (!el) return;
-    el.textContent = text;
-    if (skip) return;
-    if (once !== undefined) markSeen(once);
-    const chars = [...text];
-    const latin = chars.map((c) => LATIN.test(c));
-    if (!latin.some(Boolean)) return;
-    const at = chars.map((_, i) => (i / chars.length) * ms * 0.65 + Math.random() * ms * 0.35);
-    const t0 = performance.now();
-    let raf = 0;
-    const frame = (now: number) => {
-      const t = now - t0;
-      let out = "";
-      let pending = false;
-      chars.forEach((c, i) => {
-        if (!latin[i] || t >= at[i]) out += c;
-        else {
-          pending = true;
-          out += GLYPHS[(Math.random() * GLYPHS.length) | 0];
-        }
-      });
-      el.textContent = out;
-      if (pending) raf = requestAnimationFrame(frame);
-    };
-    frame(t0);
-    return () => {
-      cancelAnimationFrame(raf);
-      el.textContent = text;
-    };
-  }, [text, skip, once, ms]);
-  return (
-    <span className={`scr ${className}`}>
-      <span className="scr-ghost" aria-hidden>{text}</span>
-      <span ref={live} className="scr-live" aria-hidden />
-      <span className="sr-only">{text}</span>
-    </span>
-  );
-}
-
 // ───────────────────────── checkmark draw ─────────────────────────
 
 /** Success: the circle closes, then the tick draws itself. */
@@ -140,220 +60,46 @@ export function CheckDraw({ size = 22, className = "", ring = true }: { size?: n
   );
 }
 
-// ───────────────────────── toast stack ─────────────────────────
+// ───────────────────────── message bar ─────────────────────────
 
 export interface ToastIn {
   id: number;
   kind: string;
   text: string;
-}
-interface ToastItem extends ToastIn {
-  at: number;
-  leaving?: boolean;
+  /** "Undo" */
+  action?: { label: string; run: () => void };
 }
 
-const TOAST_MS = 2600;
-
-/**
- * Toasts pile up (newest in front, the rest tucked behind, smaller); tap the pile to spread
- * it into a list, tap again (or wait) to fold it back. Each toast folds away when it expires.
- * A live region reads the newest one aloud.
- */
-export function ToastStack({ toast }: { toast?: ToastIn }) {
-  const [list, setList] = useState<ToastItem[]>([]);
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-
+/** One message at a time, over whatever is open; a new one replaces it. Read aloud by screen readers. */
+export function MessageBar({ toast }: { toast?: ToastIn }) {
+  const [gone, setGone] = useState(0);
   useEffect(() => {
     if (!toast) return;
-    setList((l) => [{ ...toast, at: Date.now() }, ...l.filter((t) => t.id !== toast.id)].slice(0, 5));
+    const t = setTimeout(() => setGone(toast.id), toast.action ? 6000 : Math.min(6000, 2200 + toast.text.length * 45));
+    return () => clearTimeout(t);
   }, [toast]);
-
-  // expire the oldest first; nothing expires while the pile is spread open
-  useEffect(() => {
-    if (open) return;
-    const live = list.filter((t) => !t.leaving);
-    if (!live.length) return;
-    const oldest = live[live.length - 1];
-    const t = setTimeout(
-      () => setList((l) => l.map((x) => (x.id === oldest.id ? { ...x, leaving: true } : x))),
-      Math.max(0, oldest.at + TOAST_MS - Date.now()),
-    );
-    return () => clearTimeout(t);
-  }, [list, open]);
-  useEffect(() => {
-    if (!list.some((t) => t.leaving)) return;
-    const t = setTimeout(() => setList((l) => l.filter((x) => !x.leaving)), 240);
-    return () => clearTimeout(t);
-  }, [list]);
-
-  const shown = list.filter((t) => !t.leaving);
-  // spread open: fold back after a while, or on a tap elsewhere
-  useEffect(() => {
-    if (!open) return;
-    const t = setTimeout(() => collapse(), 5000);
-    const outside = (e: PointerEvent) => !box.current?.contains(e.target as Node) && collapse();
-    window.addEventListener("pointerdown", outside);
-    return () => {
-      clearTimeout(t);
-      window.removeEventListener("pointerdown", outside);
-    };
-  }, [open]);
-  useEffect(() => {
-    if (open && shown.length < 2) setOpen(false);
-  }, [open, shown.length]);
-  const collapse = () => {
-    setOpen(false);
-    setList((l) => l.map((x, i) => ({ ...x, at: Date.now() + i * 400 })));
-  };
-
-  // place every toast: a pile (offset, smaller, faded) or a list (stacked by height)
-  useLayoutEffect(() => {
-    const host = box.current;
-    if (!host) return;
-    let y = 0;
-    let i = 0;
-    host.querySelectorAll<HTMLElement>(":scope > .toast").forEach((el) => {
-      if (el.classList.contains("leaving")) return;
-      el.style.zIndex = String(10 - i);
-      if (open) {
-        el.style.transform = `translateY(${y}px)`;
-        el.style.opacity = "1";
-        y += el.offsetHeight + 8;
-      } else {
-        el.style.transform = `translateY(${i * 9}px) scale(${1 - i * 0.06})`;
-        el.style.opacity = i < 3 ? String(1 - i * 0.3) : "0";
-      }
-      el.classList.toggle("behind", !open && i > 0);
-      i++;
-    });
-  }, [list, open]);
-
-  const n = shown.length;
-  const act = () => {
-    if (n > 1) {
-      if (open) collapse();
-      else setOpen(true);
-      haptic(6);
-    } else if (n === 1) setList((l) => l.map((x) => ({ ...x, leaving: true })));
-  };
-  return (
-    <>
-      <div className="sr-only" role="status" aria-live="polite">{shown[0]?.text ?? ""}</div>
-      {list.length > 0 && (
-        <div
-          ref={box}
-          className={`toasts ${open ? "open" : ""}`}
-          role="button"
-          tabIndex={0}
-          aria-expanded={n > 1 ? open : undefined}
-          aria-label={n > 1 ? `${n} messages. ${open ? "Tap to fold them" : "Tap to see all"}` : "Message. Tap to dismiss"}
-          onClick={act}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              act();
-            } else if (e.key === "Escape" && open) collapse();
-          }}
-        >
-          {list.map((t) => (
-            <div key={t.id} className={`toast ${t.kind} ${t.leaving ? "leaving" : ""}`} aria-hidden>
-              <span className="toast-text">{t.text}</span>
-            </div>
-          ))}
-          {n > 1 && !open && <span className="toast-count" aria-hidden>{n}</span>}
+  const shown = toast && gone !== toast.id ? toast : undefined;
+  return createPortal(
+    <div className="message-wrap" role="status" aria-live="polite">
+      {shown && (
+        <div key={shown.id} className={`message ${shown.kind}`} onClick={() => setGone(shown.id)}>
+          <span className="grow">{shown.text}</span>
+          {shown.action && (
+            <button type="button" className="text-btn strong" onClick={() => { setGone(shown.id); shown.action!.run(); }}>{shown.action.label}</button>
+          )}
         </div>
       )}
-    </>
+    </div>,
+    document.body,
   );
 }
 
-// ───────────────────────── avatar fan-out ─────────────────────────
-
-const initials = (name: string) =>
-  name
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((w) => [...w][0] ?? "")
-    .join("")
-    .toUpperCase() || "?";
-
-/**
- * Faces stacked in a little pile; pressing (or hovering) fans them apart with names.
- * Tapping a face while fanned opens that person.
- */
-export function AvatarFan({ people, label, onPick }: {
-  people: { id: string; name: string }[];
-  label: string;
-  onPick?: (id: string, el: HTMLElement) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  const shown = people.slice(0, 5);
-  const more = people.length - shown.length;
-  useEffect(() => {
-    if (!open) return;
-    const outside = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
-    window.addEventListener("pointerdown", outside);
-    return () => window.removeEventListener("pointerdown", outside);
-  }, [open]);
-  if (!people.length) return null;
-  return (
-    <div
-      ref={box}
-      className={`fan ${open ? "open" : ""}`}
-      style={{ "--n": shown.length + (more > 0 ? 1 : 0) } as CSSProperties}
-      onPointerEnter={(e) => e.pointerType === "mouse" && setOpen(true)}
-      onPointerLeave={(e) => e.pointerType === "mouse" && setOpen(false)}
-      onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
-    >
-      {!open && (
-        <button
-          type="button"
-          className="fan-toggle"
-          aria-expanded={false}
-          aria-label={`${label}: show names`}
-          onClick={() => {
-            haptic(6);
-            setOpen(true);
-          }}
-        />
-      )}
-      {shown.map((p, i) => (
-        <button
-          key={p.id}
-          type="button"
-          className="fan-av"
-          style={{ "--i": i } as CSSProperties}
-          tabIndex={open ? 0 : -1}
-          aria-hidden={!open}
-          aria-label={`Open ${p.name}`}
-          onClick={(e) => open && onPick?.(p.id, e.currentTarget)}
-        >
-          <span className="avatar">{initials(p.name)}</span>
-          <span className="fan-name">{p.name}</span>
-        </button>
-      ))}
-      {more > 0 && (
-        <span className="fan-av fan-more" style={{ "--i": shown.length } as CSSProperties} aria-hidden>
-          <span className="avatar">+{more}</span>
-        </span>
-      )}
-    </div>
-  );
-}
-
-// ───────────────────────── swipe rows + drag lift ─────────────────────────
+// ───────────────────────── slide a row to the right + drag lift ─────────────────────────
 
 export interface SwipeAction {
-  id: string;
-  label: ReactNode;
-  /** spoken name */
-  aria: string;
-  icon?: ReactNode;
-  tone: "danger" | "accent" | "ok";
-  /** run the action; `row` is the swiped row (for a fold-away) */
+  label: string;
+  icon: ReactNode;
+  tone: "danger" | "accent";
   run: (row: HTMLElement) => void;
 }
 
@@ -363,17 +109,17 @@ export interface LiftHandlers {
   end: (cancelled?: boolean) => void;
 }
 
-const ACT_W = 84;
-let closeOpenRow: (() => void) | null = null;
+/** A row slid this far (px) does its action when let go; less, it goes back. */
+const FAR_ENOUGH = 96;
 
 /**
- * A list row that slides left to reveal its actions (they stretch out behind it). Release
- * past the threshold runs the last (rightmost) action. With `lift`, a long press lifts the
- * row to drag it into a new place. A plain tap still taps; vertical scrolling never swipes.
+ * A list row that slides to the right, like adding to the queue in a music app: the action shows
+ * behind it, turns solid when the row has gone far enough, and happens on letting go. With `lift`, a
+ * long press picks the row up to move it. A tap still taps; scrolling up and down never slides.
  */
-export function SwipeRow({ flip, actions, onTap, lift, label, className = "", children }: {
+export function SwipeRow({ flip, swipe, onTap, lift, label, className = "", children }: {
   flip: string;
-  actions: SwipeAction[];
+  swipe: SwipeAction;
   onTap: (el: HTMLElement) => void;
   lift?: LiftHandlers;
   label?: string;
@@ -382,69 +128,10 @@ export function SwipeRow({ flip, actions, onTap, lift, label, className = "", ch
 }) {
   const host = useRef<HTMLDivElement>(null);
   const fg = useRef<HTMLDivElement>(null);
-  const acts = useRef<(HTMLButtonElement | null)[]>([]);
-  const [open, setOpen] = useState(false);
-  const g = useRef({
-    id: -1, x0: 0, y0: 0, base: 0, x: 0, mode: "idle" as "idle" | "pending" | "swipe" | "lift" | "none",
-    timer: 0, armed: false, suppress: false,
-  });
-  const latest = useRef({ actions, onTap, lift });
-  latest.current = { actions, onTap, lift };
-  const W = actions.length * ACT_W;
-
-  const place = (x: number) => {
-    const f = fg.current;
-    if (!f) return;
-    g.current.x = x;
-    f.style.transform = x ? `translateX(${x}px)` : "";
-    const sx = Math.max(0, -x);
-    const n = actions.length;
-    const width = host.current?.offsetWidth ?? 360;
-    const armed = sx > Math.max(W + 40, width * 0.58);
-    acts.current.forEach((b, i) => {
-      if (!b) return;
-      const last = i === n - 1;
-      const s = armed ? (last ? sx : 0) : sx / n; // slot width
-      const o = armed ? 0 : (n - 1 - i) * s; // distance of the slot's right edge from the row's right edge
-      b.style.transform = `translateX(${-o}px) scaleX(${Math.max(0.001, s / ACT_W)})`;
-      const inner = b.firstElementChild as HTMLElement | null;
-      if (inner) {
-        inner.style.transform = `scaleX(${s > 4 ? Math.min(4, ACT_W / s) : 1})`;
-        inner.style.opacity = String(Math.max(0, Math.min(1, (s - 34) / 30)));
-      }
-    });
-    if (armed !== g.current.armed) {
-      g.current.armed = armed;
-      host.current?.classList.toggle("armed", armed);
-      if (armed) haptic(10);
-    }
-  };
-  const settle = (x: number, after?: () => void) => {
-    const h = host.current;
-    if (!h) return;
-    h.classList.add("settling");
-    place(x);
-    setTimeout(() => {
-      h.classList.remove("settling");
-      after?.();
-    }, reducedMotion() ? 0 : 340);
-  };
-  const closeNow = () => {
-    settle(0);
-    setOpen(false);
-    if (closeOpenRow === close) closeOpenRow = null;
-  };
-  const closeRef = useRef(closeNow);
-  closeRef.current = closeNow;
-  // one stable function per row, so "close the other open row" can compare rows
-  const [close] = useState(() => () => closeRef.current());
-  useEffect(
-    () => () => {
-      if (closeOpenRow === close) closeOpenRow = null;
-      clearTimeout(g.current.timer);
-    },
-    [close],
-  );
+  const g = useRef({ id: -1, x0: 0, y0: 0, x: 0, mode: "idle" as "idle" | "pending" | "swipe" | "lift", timer: 0, suppress: false });
+  const latest = useRef({ swipe, onTap, lift });
+  latest.current = { swipe, onTap, lift };
+  useEffect(() => () => clearTimeout(g.current.timer), []);
 
   // while lifted, stop the page from scrolling (touchmove must be cancelable → non-passive)
   useEffect(() => {
@@ -457,30 +144,30 @@ export function SwipeRow({ flip, actions, onTap, lift, label, className = "", ch
     return () => h.removeEventListener("touchmove", stop);
   }, []);
 
+  const place = (x: number, ms = 0) => {
+    const [h, f] = [host.current, fg.current];
+    if (!h || !f) return;
+    const far = x >= FAR_ENOUGH;
+    if (far && g.current.x < FAR_ENOUGH) haptic(12);
+    g.current.x = x;
+    f.style.transition = ms && !reducedMotion() ? `transform ${ms}ms ease-out` : "none";
+    f.style.transform = x ? `translateX(${x}px)` : "";
+    h.classList.toggle("sliding", x > 0);
+    h.classList.toggle("far", far);
+  };
+
   const down = (e: RPointerEvent) => {
-    if (e.button !== 0 || !e.isPrimary) return;
-    if ((e.target as Element).closest(".sa, .variant-pick, [data-own-tap], a")) return;
+    if (e.button !== 0 || !e.isPrimary || (e.target as Element).closest("[data-own-tap], a")) return;
     const s = g.current;
-    s.id = e.pointerId;
-    s.x0 = e.clientX;
-    s.y0 = e.clientY;
-    s.base = open ? -W : 0;
-    s.mode = "pending";
-    s.armed = false;
-    host.current?.classList.remove("settling");
+    Object.assign(s, { id: e.pointerId, x0: e.clientX, y0: e.clientY, mode: "pending" });
     clearTimeout(s.timer);
-    if (latest.current.lift && !open) {
-      s.timer = window.setTimeout(() => {
-        if (s.mode !== "pending" || !host.current) return;
-        s.mode = "lift";
-        try {
-          host.current.setPointerCapture(s.id);
-        } catch {
-          /* synthetic pointer */
-        }
-        latest.current.lift?.start(host.current, s.y0);
-      }, 430);
-    }
+    if (!latest.current.lift) return;
+    s.timer = window.setTimeout(() => {
+      if (s.mode !== "pending" || !host.current) return;
+      s.mode = "lift";
+      host.current.setPointerCapture?.(s.id);
+      latest.current.lift?.start(host.current, s.y0);
+    }, 430);
   };
   const move = (e: RPointerEvent) => {
     const s = g.current;
@@ -488,64 +175,42 @@ export function SwipeRow({ flip, actions, onTap, lift, label, className = "", ch
     const dx = e.clientX - s.x0;
     const dy = e.clientY - s.y0;
     if (s.mode === "pending") {
-      if (Math.abs(dx) > 9 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      if (dx > 9 && dx > Math.abs(dy) * 1.2) {
         s.mode = "swipe";
-        clearTimeout(s.timer);
-        if (closeOpenRow && closeOpenRow !== close) closeOpenRow();
-        try {
-          host.current?.setPointerCapture(e.pointerId);
-        } catch {
-          /* synthetic pointer */
-        }
         s.x0 = e.clientX; // start from here: no jump
-      } else if (Math.abs(dy) > 9) {
-        s.mode = "none"; // the page scrolls
-        clearTimeout(s.timer);
-      }
-      return;
-    }
-    if (s.mode === "swipe") {
-      let x = s.base + (e.clientX - s.x0);
-      if (x > 0) x = rubber(x, 90); // nothing to the left: resist
-      place(x);
-    } else if (s.mode === "lift") latest.current.lift?.move(e.clientY);
+        host.current?.setPointerCapture?.(e.pointerId);
+      } else if (Math.abs(dy) > 9 || dx < -9) s.mode = "idle"; // the page scrolls
+      else return;
+      clearTimeout(s.timer);
+    } else if (s.mode === "swipe") place(Math.max(0, dx));
+    else if (s.mode === "lift") latest.current.lift?.move(e.clientY);
   };
   const up = (e: RPointerEvent, cancelled = false) => {
     const s = g.current;
     if (e.pointerId !== s.id) return;
     clearTimeout(s.timer);
-    const mode = s.mode;
-    s.mode = "idle";
-    s.id = -1;
-    if (mode === "lift") {
-      s.suppress = true;
-      latest.current.lift?.end(cancelled);
-      return;
-    }
-    if (mode !== "swipe") return;
+    const { mode, x } = s;
+    Object.assign(s, { mode: "idle", id: -1 });
+    if (mode !== "lift" && mode !== "swipe") return;
     s.suppress = true;
+    setTimeout(() => (s.suppress = false), 60); // the click that ends the gesture is not a tap
+    if (mode === "lift") return latest.current.lift?.end(cancelled);
     const h = host.current!;
-    if (s.armed && !cancelled) {
-      const act = latest.current.actions[latest.current.actions.length - 1];
-      settle(-(h.offsetWidth || 360), () => {
-        host.current?.classList.remove("armed");
-        act?.run(h);
-      });
-      setOpen(false);
+    if (x < FAR_ENOUGH || cancelled) return place(0, 160);
+    const act = latest.current.swipe;
+    if (act.tone === "accent") {
+      place(0, 160);
+      act.run(h);
       return;
     }
-    if (s.x < -W / 2 && !cancelled) {
-      settle(-W);
-      setOpen(true);
-      closeOpenRow = close;
-      haptic(6);
-    } else close();
+    place(h.offsetWidth, 160);
+    setTimeout(() => act.run(h), reducedMotion() ? 0 : 160);
   };
 
   return (
     <div
       ref={host}
-      className={`swipe ${open ? "open" : ""}`}
+      className="swipe"
       data-flip={flip}
       onPointerDown={down}
       onPointerMove={move}
@@ -553,31 +218,7 @@ export function SwipeRow({ flip, actions, onTap, lift, label, className = "", ch
       onPointerCancel={(e) => up(e, true)}
       onContextMenu={(e) => lift && e.preventDefault()}
     >
-      <div className="swipe-acts">
-        {actions.map((a, i) => (
-          <button
-            key={a.id}
-            ref={(el) => {
-              acts.current[i] = el;
-            }}
-            type="button"
-            className={`sa ${a.tone}`}
-            tabIndex={open ? 0 : -1}
-            aria-hidden={!open}
-            aria-label={a.aria}
-            onClick={() => {
-              const h = host.current;
-              close();
-              if (h) a.run(h);
-            }}
-          >
-            <span className="sa-in">
-              {a.icon}
-              <b>{a.label}</b>
-            </span>
-          </button>
-        ))}
-      </div>
+      <div className={`swipe-act ${swipe.tone}`} aria-hidden>{swipe.icon}<b>{swipe.label}</b></div>
       <div
         ref={fg}
         className={`swipe-fg ${className}`}
@@ -585,16 +226,12 @@ export function SwipeRow({ flip, actions, onTap, lift, label, className = "", ch
         tabIndex={0}
         aria-label={label}
         onClick={(e) => {
-          if (g.current.suppress) {
-            g.current.suppress = false;
-            return;
-          }
-          if ((e.target as Element).closest(".variant-pick, [data-own-tap]")) return;
-          if (open) return close();
+          if (g.current.suppress || (e.target as Element).closest("[data-own-tap]")) return;
           latest.current.onTap(e.currentTarget);
         }}
         onKeyDown={(e) => {
           if (e.target !== e.currentTarget) return;
+          if (e.key === "Delete" && swipe.tone === "danger") latest.current.swipe.run(host.current!);
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
             latest.current.onTap(e.currentTarget);

@@ -23,7 +23,7 @@ export function CustomerButton() {
       )}
       {picking && (
         <CustomerPicker
-          title="Who is this bill for? · ಯಾರ ಬಿಲ್?"
+          title="Who is this bill for?"
           onClose={() => setPicking(false)}
           onPick={(id) => {
             setBillCustomer(id);
@@ -49,13 +49,13 @@ export function BillCustomer() {
   if (whichUsual) {
     return (
       <div className="size-ask" role="status">
-        <div>Whose usual? · <b>ಯಾರದು?</b></div>
+        <div>Whose usual?</div>
         <div className="chips">
           {whichUsual.map((id) => {
             const c = customers.find((x) => x.id === id);
             return c && (
               <button key={id} type="button" className="chip" onClick={() => billUsual(id)}>
-                {c.name}{c.phone ? ` · ${c.phone.slice(-4)}` : ""}
+                {c.name}{c.phone ? `, ${c.phone.slice(-4)}` : ""}
               </button>
             );
           })}
@@ -71,7 +71,7 @@ export function BillCustomer() {
     <div className="cust-strip">
       <div className="who">
         <b>{customer.name}</b>
-        {due.balance > 0 && <span className="owes">owes {money(due.balance)}{due.days > 0 && ` · ${daysText(due.days)}`}</span>}
+        {due.balance > 0 && <span className="owes">owes {money(due.balance)}{due.days > 0 && `, ${daysText(due.days)}`}</span>}
       </div>
       {left > 0 && (
         <button type="button" className="btn sm" onClick={() => { haptic(10); billUsual(customer.id); }}>
@@ -97,7 +97,7 @@ export function NextItems() {
   if (!items.length || whichUsual) return null; // one question at a time: the bill needs the room
   return (
     <div className="next-items" role="group" aria-label="Often bought with this">
-      <span className="small muted">ಇದರ ಜೊತೆ<br />Often with</span>
+      <span className="small muted">Often with</span>
       <div className="chips">
         {items.map((item) => {
           const qty = qtyText(lineFromItem(item), item.product);

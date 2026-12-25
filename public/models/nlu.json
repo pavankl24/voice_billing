@@ -1,6 +1,6 @@
 {
- "version": 5,
- "created": "2026-12-20 18:30",
+ "version": 6,
+ "created": "2026-12-25 10:29",
  "tags": [
   "O",
   "IB",
@@ -25,37 +25,43 @@
  "hash_buckets": 4096,
  "metrics": {
   "synthetic": {
-   "span_f1": 0.9946,
-   "exact": 0.9876,
-   "talk_acc": 0.9997,
-   "n": 18000
+   "span_f1": 0.9961,
+   "exact": 0.9879,
+   "talk_acc": 0.9992,
+   "n": 48000
   },
   "test": {
-   "span_f1": 0.9948,
+   "span_f1": 0.9964,
    "exact": 0.9878,
-   "talk_acc": 1.0,
+   "talk_acc": 0.9994,
    "n": 5000
   },
   "extra:test_v3.jsonl": {
-   "span_f1": 0.9941,
-   "exact": 0.9856,
-   "talk_acc": 0.9996,
+   "span_f1": 0.9963,
+   "exact": 0.991,
+   "talk_acc": 0.9998,
    "n": 5000
   },
   "extra:test_v4.jsonl": {
-   "span_f1": 0.9972,
-   "exact": 0.9926,
+   "span_f1": 0.9981,
+   "exact": 0.995,
    "talk_acc": 1.0,
+   "n": 5000
+  },
+  "extra:test_v5.jsonl": {
+   "span_f1": 0.9963,
+   "exact": 0.9908,
+   "talk_acc": 0.9998,
    "n": 5000
   }
  },
  "data": {
-  "train": 432000,
+  "train": 1152000,
   "test": 5000,
   "real_train": 0,
   "real_valid": 0,
-  "epochs": 16,
-  "train_minutes": 78.5,
+  "epochs": 12,
+  "train_minutes": 18.6,
   "device": "cuda"
  },
  "tensors": [

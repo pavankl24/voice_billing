@@ -130,7 +130,7 @@ export const NONVEG_HOTEL_PACK: PackItem[] = [
   FS("Crab Masala", "ಏಡಿ ಮಸಾಲ", "eedi masaala", "kekda masala", "crab|ಏಡಿ|edi|crab masala|crab curry|ಏಡಿ ಸಾರು|kekda"),
   FS("Squid Fry", "ಬೊಂಡಾಸ್ ಫ್ರೈ", "bondaas frai", "squid fry", "squid|bondas|ಬೊಂಡಾಸ್|calamari|squid fry|kane bondas"),
   FS("Chilli Fish", "ಚಿಲ್ಲಿ ಫಿಶ್", "chilli fish", "chilli fish", "chilli fish|chili fish|ಚಿಲ್ಲಿ ಮೀನು"),
-  FS("Fish Thali", "ಫಿಶ್ ಥಾಲಿ", "fish thaali", "fish thali", "fish thali|fish meals|ಮೀನು ಊಟ|meen oota|ಫಿಶ್ ಮೀಲ್ಸ್|fish oota", { pop: true }),
+  FS("Fish Thali", "ಫಿಶ್ ಥಾಲಿ", "fish thaali", "fish thali", "fish thali|fish meals|ಮೀನು ಊಟ|meen oota|ಫಿಶ್ ಮೀಲ್ಸ್|fish oota|fish curry meals|ಫಿಶ್ ಕರಿ ಮೀಲ್ಸ್", { pop: true }),
   FS("Clams Sukka", "ಮರುವಾಯಿ ಸುಕ್ಕ", "maruvaayi sukka", "teesryo", "clams|maruvai|ಮರುವಾಯಿ|clams sukka|teesryo"),
 
   // ── Egg ──

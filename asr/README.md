@@ -163,14 +163,16 @@ check who is speaking.
 Done in `src/lib/serverSpeech.ts`. The browser app uses this server wherever the
 browser can't recognise speech itself: Brave (blocks Google's speech service),
 Firefox (has none), Chrome/Edge on iPhone, and any browser whose speech service
-fails twice in a row while online. The Android app keeps Android's own recogniser.
+fails twice in a row while online. The Android app keeps Android's own recogniser, so **the model trained here is not
+used in the Android app**.
 Set the address in `.env` and rebuild: `VITE_ASR_URL=http://localhost:8765`
 (plus `VITE_ASR_TOKEN=` if the server has a token).
 
 The app keeps the microphone open, cuts phrases at 0.7 s pauses (blips under
 0.3 s are dropped, phrases are cut at 12 s), and posts each phrase as a 16 kHz
-mono WAV form (`audio`, `lang`, `hints` with item names first). Audio is never
-stored. Saving voice clips for training from this path is not wired yet.
+mono WAV form (`audio`, `lang`, `hints` with item names first). The server
+never stores audio; the app keeps clips on the phone only while "Save voice clips" is on
+(`ml/README.md`).
 
 Phones: the live app is HTTPS, so it can't call `http://` on the shop's network
 (browsers block it). Give the server an HTTPS address, for example a Cloudflare
@@ -185,7 +187,8 @@ directly (the server answers Chrome's private-network check).
 # 2. Copy the opeska-voice-*.jsonl files to this PC, e.g. into asr\exports\
 asr\.venv\Scripts\python asr\prepare_clips.py asr\exports        # → asr\data\ (wav + manifest), adds only new clips
 asr\.venv\Scripts\python asr\evaluate.py                          # how well the current model hears them
-asr\.venv\Scripts\python asr\finetune.py --convert --noise-dir asr\noise
+asr\.venv\Scripts\python asr\finetune.py --encoder-only --augment --batch 4 --accum 4 --epochs 12 --lr 3e-5 --convert
+#    (add --noise-dir asr\noise once there are recordings of the shop's own noise)
 # 3. Restart serve.py: it uses asr\models\lekka-kannada-ct2 when present.
 ```
 
@@ -195,14 +198,37 @@ asr\.venv\Scripts\python asr\finetune.py --convert --noise-dir asr\noise
   (`keywords.ts` runs the app's own `keyWords`, `readNumber` and `unitOf`):
   "ಎರಡು ಕೆಜಿ", "eradu kilo" and "2 kg" all count as the same, because the bill
   reads them the same. Character error rate is printed too.
-- `finetune.py` starts from the last shop model (or the Kannada model), trains
-  the decoder (`--train-encoder` for the whole model once there are a few hours of
-  clips), mixes in noise (`--noise-dir`: recordings of the shop with no one talking
+- `finetune.py` starts from the last shop model (or the Kannada model). By default it
+  trains the decoder; **with few clips use `--encoder-only --augment`** (see the results
+  below). `--train-encoder` trains the whole model, for when there are a few hours of
+  clips and more than 4 GB of GPU memory. It mixes in noise (`--noise-dir`: recordings of the shop with no one talking
   to the app; synthetic noise otherwise), and **keeps the new model only if its
   word error rate on the test clips is not worse**; `--force` overrides. It needs at
   least 20 training clips.
 - On this PC's CPU, expect minutes per epoch for a few hundred clips. With the RTX
   3050, install the CUDA build of torch and it uses the GPU (fp16) by itself.
+
+### Results on the owner's recordings (24 Dec 2026)
+
+300 script lines (rounds 1 and 2, 19 min, quiet room, one voice): 270 for training, 30 held out.
+
+| Practice split (240 train, 30 round 2 clips held out) | Word error |
+|---|---|
+| Round 1 model | 67 % |
+| Decoder only, 5 epochs / 10 epochs | 65 % / 69 % (it memorises the sentences) |
+| `--encoder-only --augment`, 12 epochs, from the round 1 model | 53 % |
+| the same, from the original Kannada model | 53 % |
+
+The chosen way, trained on all 270, then the 30 held-out clips once, through the server's own engine:
+
+| | Round 1 model | New model |
+|---|---|---|
+| Word error | 51 % | **39 %** |
+| Same bill as the exact words would give | 12 of 30 | 14 of 30 |
+| Word error with 30 shop words as hints | 62 % | 38 % |
+
+Still far from good enough to bill alone, and not tested with noise or another person's voice.
+One run is about 13 minutes on the RTX 3050; `--batch 8` fills its 4 GB and is slower.
 
 ## Tests
 

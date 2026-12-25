@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { Scramble, useSwipePager } from "../components/fx";
+import { useSwipePager } from "../components/fx";
 import { RollingNumber } from "../components/motion";
 import { Icon, PinGate, Sheet } from "../components/ui";
 import { billText, findProduct, money, qtyText, smsText } from "../lib/billing";
@@ -53,14 +53,14 @@ function Today() {
     };
   }, [state.bills, state.khata, from, to]);
 
-  const label = offset === 0 ? "Today · ಇಂದು" : offset === -1 ? "Yesterday · ನಿನ್ನೆ" : new Date(from).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
+  const label = offset === 0 ? "Today" : offset === -1 ? "Yesterday" : new Date(from).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
 
   return (
     <div>
       <div className="day-nav">
         <button className="icon-btn" aria-label="Previous day" onClick={() => setOffset(offset - 1)}><Icon.chevL /></button>
         <div className="grow day-label" aria-live="polite">
-          <Scramble key={label} text={label} once={`day:${label}`} />
+          {label}
         </div>
         <button className="icon-btn" aria-label="Next day" disabled={offset >= 0} onClick={() => setOffset(offset + 1)}><Icon.chevR /></button>
       </div>
@@ -72,16 +72,15 @@ function Today() {
           onClick={(e) => setTile({ kind: "sales", from: e.currentTarget })}
           aria-label={`Total sales ${money(t.sales)}, ${t.bills.length} bills. Show bills`}
         >
-          <div className="k">Total sales · ಒಟ್ಟು ಮಾರಾಟ</div>
-          <div className="v"><RollingNumber key={offset} value={t.sales} format={money} from={0} /></div>
+          <div className="k">Total sales</div>
+          <div className="v"><RollingNumber value={t.sales} format={money} /></div>
           <div className="small muted">{t.bills.length === 1 ? "1 bill" : `${t.bills.length} bills`}</div>
         </button>
-        <Tile k={<><span className="dot cash" aria-hidden /> 💵 Cash</>} name="Cash" value={t.cash} onOpen={(el) => setTile({ kind: "cash", from: el })} />
-        <Tile k={<><span className="dot upi" aria-hidden /> 📱 UPI</>} name="UPI" value={t.upi} onOpen={(el) => setTile({ kind: "upi", from: el })} />
-        <Tile k="📒 Khata given" name="Khata given" value={t.creditGiven} color="var(--warn)" onOpen={(el) => setTile({ kind: "credit", from: el })} />
-        <Tile k="↩ Khata received" name="Khata received" value={t.creditBack} color="var(--ok)" onOpen={(el) => setTile({ kind: "back", from: el })} />
+        <Tile k="Cash" name="Cash" value={t.cash} onOpen={(el) => setTile({ kind: "cash", from: el })} />
+        <Tile k="UPI" name="UPI" value={t.upi} onOpen={(el) => setTile({ kind: "upi", from: el })} />
+        <Tile k="Khata given" name="Khata given" value={t.creditGiven} color="var(--warn)" onOpen={(el) => setTile({ kind: "credit", from: el })} />
+        <Tile k="Khata received" name="Khata received" value={t.creditBack} color="var(--ok)" onOpen={(el) => setTile({ kind: "back", from: el })} />
       </div>
-      <div className="day-hint" aria-hidden>Swipe for other days · tap a box for details</div>
 
       <button
         className="btn block speak-btn"
@@ -95,7 +94,7 @@ function Today() {
         <Icon.speaker /> Read out the summary
       </button>
 
-      <div className="section-title">Bills · ಬಿಲ್‌ಗಳು</div>
+      <div className="section-title">Bills</div>
       <div className="stack rows">
         {t.bills.length === 0 && (
           <div className="empty-card">
@@ -108,14 +107,14 @@ function Today() {
             <div className="grow">
               <div className="li-title">{money(b.total)}</div>
               <div className="small muted">
-                {time(b.createdAt)} · {b.lines.length} items
-                {b.customerId && ` · ${state.customers.find((c) => c.id === b.customerId)?.name}`}
+                {time(b.createdAt)}, {b.lines.length === 1 ? "1 item" : `${b.lines.length} items`}
+                {b.customerId && `, ${state.customers.find((c) => c.id === b.customerId)?.name}`}
               </div>
             </div>
-            <div className="row" style={{ gap: 4 }}>
-              {b.payments.cash > 0 && <span className="pay-tag cash" title="cash">CASH</span>}
+            <div className="row" style={{ gap: 10 }}>
+              {b.payments.cash > 0 && <span className="pay-tag cash" title="cash">Cash</span>}
               {b.payments.upi > 0 && <span className="pay-tag upi" title="UPI">UPI</span>}
-              {b.payments.credit > 0 && <span className="pay-tag credit" title="khata">KHATA</span>}
+              {b.payments.credit > 0 && <span className="pay-tag credit" title="khata">Khata</span>}
             </div>
           </button>
         ))}
@@ -134,7 +133,7 @@ function Tile({ k, name, value, color, onOpen }: { k: ReactNode; name: string; v
   return (
     <button type="button" className="stat" onClick={(e) => onOpen(e.currentTarget)} aria-label={`${name} ${money(value)}. Show details`}>
       <div className="k">{k}</div>
-      <div className="v" style={color ? { color } : undefined}><RollingNumber value={value} format={money} /></div>
+      <div className="v" style={color && value > 0 ? { color } : undefined}><RollingNumber value={value} format={money} /></div>
     </button>
   );
 }
@@ -160,18 +159,18 @@ function TileSheet({ kind, from, bills, received, totals, onClose }: {
   const fromBills = bills
     .map((b) => ({
       id: b.id,
-      left: `${time(b.createdAt)} · ${b.lines.length} items${b.customerId ? ` · ${who(b.customerId)}` : ""}`,
+      left: `${time(b.createdAt)}, ${b.lines.length === 1 ? "1 item" : `${b.lines.length} items`}${b.customerId ? `, ${who(b.customerId)}` : ""}`,
       amount: kind === "sales" ? b.total : kind === "cash" ? b.payments.cash : kind === "upi" ? b.payments.upi : b.payments.credit,
     }))
     .filter((r) => r.amount > 0);
   const fromKhata = received
     .filter((e) => kind === "back" || e.method === kind)
-    .map((e) => ({ id: e.id, left: `${time(e.createdAt)} · khata from ${who(e.customerId)} · ${e.method?.toUpperCase() ?? ""}`, amount: -e.amount }));
+    .map((e) => ({ id: e.id, left: `${time(e.createdAt)}, khata from ${who(e.customerId)}${e.method ? `, ${e.method === "upi" ? "UPI" : "cash"}` : ""}`, amount: -e.amount }));
   const rows = kind === "back" ? fromKhata : kind === "cash" || kind === "upi" ? [...fromBills, ...fromKhata] : fromBills;
   return (
     <Sheet title={meta.title} onClose={onClose} from={from}>
       <div className="stack">
-        <div className="big"><RollingNumber value={meta.value} format={money} from={0} /></div>
+        <div className="big"><RollingNumber value={meta.value} format={money} /></div>
         {rows.length === 0 ? (
           <div className="muted small">Nothing yet for this day.</div>
         ) : (
@@ -193,22 +192,22 @@ function TileSheet({ kind, from, bills, received, totals, onClose }: {
 function BillSheet({ bill, from, onClose }: { bill: Bill; from: HTMLElement; onClose: () => void }) {
   const state = useStore((s) => s);
   return (
-    <Sheet title={`Bill · ${money(bill.total)}`} onClose={onClose} from={from}>
+    <Sheet title={`Bill of ${money(bill.total)}`} onClose={onClose} from={from}>
       <div className="stack">
         {bill.lines.map((l) => {
           const p = findProduct(state, l.productId);
           return (
             <div key={l.id} className="row">
-              <div className="grow"><b>{p?.kn}</b> <span className="muted small">{p?.name} · {qtyText(l, p)}</span></div>
+              <div className="grow"><b>{p?.kn || p?.name}</b> <span className="muted small">{p?.kn ? `${p.name}, ` : ""}{qtyText(l, p)}</span></div>
               <b>{money(l.amount)}</b>
             </div>
           );
         })}
         <div className="small muted">
-          {(["cash", "upi", "credit"] as const).filter((m) => bill.payments[m] > 0).map((m) => `${m === "credit" ? "Khata" : m.toUpperCase()} ${money(bill.payments[m])}`).join(" · ")}
+          {(["cash", "upi", "credit"] as const).filter((m) => bill.payments[m] > 0).map((m) => `${m === "credit" ? "Khata" : m.toUpperCase()} ${money(bill.payments[m])}`).join(", ")}
         </div>
         <div className="row">
-          <a className="btn grow" href={`sms:?body=${encodeURIComponent(smsText(bill, state))}`}>💬 SMS</a>
+          <a className="btn grow" href={`sms:?body=${encodeURIComponent(smsText(bill, state))}`}>SMS</a>
           <a className="btn grow wa" href={whatsappLink(billText(bill, state))} target="_blank" rel="noreferrer">
             WhatsApp
           </a>

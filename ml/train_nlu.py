@@ -72,22 +72,45 @@ def load(paths: list[str]) -> list[dict]:
     return out
 
 
+_words: dict[str, tuple[int, list[int]]] = {}
+
+
+def word_features(w: str) -> tuple[int, list[int]]:
+    f = _words.get(w)
+    if f is None:
+        f = _words[w] = (hash_token(w), char_ids(w))
+    return f
+
+
+class Packed:
+    """All sentences as tensors on the training device (making them batch by batch in Python took most of the time)."""
+
+    def __init__(self, exs: list[dict], device):
+        n, T = len(exs), max(len(e["tokens"]) for e in exs)
+        chars = np.zeros((n, T, MAX_CHARS), dtype=np.uint8)
+        hashes = np.zeros((n, T), dtype=np.int16)
+        tags = np.full((n, T), -100, dtype=np.int16)
+        talk = np.zeros(n, dtype=np.float32)
+        for b, e in enumerate(exs):
+            for t, (w, tag) in enumerate(zip(e["tokens"], e["tags"])):
+                hashes[b, t], chars[b, t] = word_features(w)
+                tags[b, t] = TAGS.index(tag)
+            talk[b] = float(e.get("talk", 0))
+        self.length = torch.tensor([len(e["tokens"]) for e in exs], device=device)
+        self.chars, self.hashes, self.tags, self.talk = (torch.from_numpy(x).to(device) for x in (chars, hashes, tags, talk))
+
+    def __len__(self):
+        return len(self.length)
+
+    def batch(self, idx):
+        T = int(self.length[idx].max())
+        tags = self.tags[idx, :T].long()
+        return self.chars[idx, :T].long(), self.hashes[idx, :T].long(), tags != -100, tags, self.talk[idx]
+
+
 def batchify(exs: list[dict], device):
-    T = max(len(e["tokens"]) for e in exs)
-    B = len(exs)
-    chars = torch.zeros(B, T, MAX_CHARS, dtype=torch.long)
-    hashes = torch.zeros(B, T, dtype=torch.long)
-    tags = torch.full((B, T), -100, dtype=torch.long)
-    mask = torch.zeros(B, T, dtype=torch.bool)
-    talk = torch.zeros(B)
-    for b, e in enumerate(exs):
-        for t, (w, tag) in enumerate(zip(e["tokens"][:T], e["tags"][:T])):
-            chars[b, t] = torch.tensor(char_ids(w))
-            hashes[b, t] = hash_token(w)
-            tags[b, t] = TAGS.index(tag)
-            mask[b, t] = True
-        talk[b] = float(e.get("talk", 0))
-    return chars.to(device), hashes.to(device), mask.to(device), tags.to(device), talk.to(device)
+    p = Packed(exs, device)
+    return p.batch(torch.arange(len(p), device=device))
 
 
 # ── model (kept simple so the phone can run it in plain TypeScript) ──
@@ -178,8 +201,8 @@ def evaluate(model, exs, device, bs=512):
 
 
 # ── export for the phone: int8 rows for big matrices, float32 for the rest ──
-def export(model: Tagger, metrics: dict, version: int, data_info: dict):
-    os.makedirs(OUT_DIR, exist_ok=True)
+def export(model: Tagger, metrics: dict, version: int, data_info: dict, out_dir: str = OUT_DIR):
+    os.makedirs(out_dir, exist_ok=True)
     blob = bytearray()
     tensors = []
     deq = {}
@@ -202,13 +225,13 @@ def export(model: Tagger, metrics: dict, version: int, data_info: dict):
             blob += a.astype(np.float32).tobytes()
             deq[name] = torch.from_numpy(a.copy())
         tensors.append(entry)
-    with open(os.path.join(OUT_DIR, "nlu.bin"), "wb") as f:
+    with open(os.path.join(out_dir, "nlu.bin"), "wb") as f:
         f.write(bytes(blob))
     manifest = dict(
         version=version, created=time.strftime("%Y-%m-%d %H:%M"), tags=TAGS, config=model.config,
         max_tokens=MAX_TOKENS, max_chars=MAX_CHARS, hash_buckets=HASH_BUCKETS, metrics=metrics, data=data_info, tensors=tensors,
     )
-    with open(os.path.join(OUT_DIR, "nlu.json"), "w", encoding="utf-8") as f:
+    with open(os.path.join(out_dir, "nlu.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=1)
     return deq, len(blob)
 
@@ -261,6 +284,7 @@ def main():
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--threads", type=int, default=0, help="CPU threads for torch (0 = torch default)")
     ap.add_argument("--gate-extra", nargs="*", default=[], help="more held-out .jsonl sets the new model must also not be worse on (e.g. an older test.jsonl)")
+    ap.add_argument("--out", default=None, help="write the model here instead of public/models (to try it first)")
     args = ap.parse_args()
     if args.threads:
         torch.set_num_threads(args.threads)
@@ -291,12 +315,14 @@ def main():
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=args.lr, total_steps=steps, pct_start=0.1)
 
     started = time.time()
+    packed = Packed(train, device)
+    print(f"sentences ready in {time.time() - started:.0f}s", flush=True)
     for epoch in range(args.epochs):
         model.train()
-        random.shuffle(train)
+        order = torch.randperm(len(packed), device=device)
         t0, total = time.time(), 0.0
         for i in range(0, len(train), args.batch):
-            chars, hashes, mask, tags, talk = batchify(train[i : i + args.batch], device)
+            chars, hashes, mask, tags, talk = packed.batch(order[i : i + args.batch])
             lt, lk = model(chars, hashes, mask)
             loss = F.cross_entropy(lt.reshape(-1, len(TAGS)), tags.reshape(-1), ignore_index=-100)
             loss = loss + 0.5 * F.binary_cross_entropy_with_logits(lk, talk)
@@ -305,9 +331,9 @@ def main():
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             opt.step()
             sched.step()
-            total += loss.item()
+            total += loss.detach()
         m = evaluate(model, valid, device)
-        print(f"epoch {epoch + 1}: loss {total / math.ceil(len(train) / args.batch):.4f}  valid {m}  ({time.time() - t0:.0f}s)")
+        print(f"epoch {epoch + 1}: loss {float(total) / math.ceil(len(train) / args.batch):.4f}  valid {m}  ({time.time() - t0:.0f}s)", flush=True)
 
     train_minutes = round((time.time() - started) / 60, 1)
     metrics = dict(synthetic=evaluate(model, valid, device))
@@ -336,15 +362,16 @@ def main():
                     continue
                 was = evaluate(current, exs, device)
                 print(f"current model on {key}: {was}")
-                if (key in ("test", "real") or key.startswith("extra:")) and not args.force:
+                if (key in ("test", "real") or key.startswith("extra:")) and not args.force and not args.out:
                     if metrics[key]["exact"] < was["exact"] or metrics[key]["span_f1"] < was["span_f1"]:
                         print(f"NOT saved: new model is not better on {key} ({metrics[key]} vs {was})")
                         return
     model = model.cpu()
     info = dict(train=len(train), test=len(test), real_train=len(real_train), real_valid=len(real_valid), epochs=args.epochs, train_minutes=train_minutes, device=device)
-    deq, size = export(model, metrics, version, info)
-    write_parity(model, deq, valid[:12])
-    print(f"saved model v{version} ({size / 1024:.0f} KB) to public/models/")
+    deq, size = export(model, metrics, version, info, args.out or OUT_DIR)
+    if not args.out:
+        write_parity(model, deq, valid[:12])
+    print(f"saved model v{version} ({size / 1024:.0f} KB) to {args.out or 'public/models/'}")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
-# Opeska's message server on Cloudflare Workers. Secret keys are NOT kept here:
-# they are typed once with `npx wrangler secret put NAME` (see docs/MESSAGES.md).
-name = "opeska-messages"
+# Opeska's server on Cloudflare Workers. Secret keys are NOT kept here: they are typed
+# once with `npx wrangler secret put NAME` (see docs/MESSAGES.md and docs/PLANS.md).
+name = "opeska-server"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
 
@@ -15,11 +15,32 @@ CUSTOMER_DAILY = "6"
 TOTAL_DAILY = "2000"
 WHATSAPP_TEMPLATE = "opeska_bill"
 WHATSAPP_LANG = "en"
+# Free / Pro plans. "off" = everything is open to everyone (for the pilot shops).
+PLANS = "off"
+# Voice bills a day on the Free plan (typing and scanning are never limited)
+FREE_VOICE_BILLS = "10"
+# Google Play product ids. Prices are set in Play Console, never here.
+PRO_PRODUCT = "opeska_pro"
+MESSAGE_PACKS = "messages_500:500"
+ANDROID_PACKAGE = "in.lekka.app"
+# Firebase console → Project settings → Project number. Filled in = only the real app
+# may call this server. Turn App Check on in the app first (docs/PLANS.md).
+APP_CHECK_PROJECT_NUMBER = ""
 
 [[durable_objects.bindings]]
 name = "COUNTER"
 class_name = "Counter"
 
+[[durable_objects.bindings]]
+name = "SHOP"
+class_name = "Shop"
+
 [[migrations]]
 tag = "v1"
-new_sqlite_classes = ["Counter"]
+new_sqlite_classes = ["Counter", "Shop"]
+
+# One shop may call 60 times a minute
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "1001"
+simple = { limit = 60, period = 60 }

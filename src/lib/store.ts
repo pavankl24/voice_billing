@@ -21,6 +21,8 @@ export interface HeardEntry {
   text: string;
   /** what happened: shown as a small chip */
   result: "added" | "command" | "ignored" | "check" | "waiting";
+  /** the part with an item the shop doesn't have: "ಒಂದು ಲೀಟರ್ ಎಣ್ಣೆ" */
+  missed?: string;
 }
 
 export interface State {
@@ -79,6 +81,8 @@ function upgrade(s: Partial<State>): State {
   // give them to phones that already have their own item list too.
   const starter = new Map(STARTER_CATALOG.map((p) => [p.id, p]));
   const products = (s.products ?? initial().products).map((p) => {
+    // the parcel charge (PARCEL_ID in parcel.ts) is not an item: only items keep a Kannada name
+    if (p.id === "parcel-charge" && p.kn) return { ...p, kn: "" };
     const extra = starter.get(p.id)?.aliases.filter((a) => !p.aliases.includes(a)) ?? [];
     return extra.length ? { ...p, aliases: [...p.aliases, ...extra] } : p;
   });

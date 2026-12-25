@@ -45,7 +45,6 @@ export function reminderTexts(customer: Customer, balance: number, { upiId, shop
   const upi = isValidUpiId(upiId);
   return {
     whatsapp:
-      `ನಮಸ್ಕಾರ ${customer.name}, ${shopName} ಅಂಗಡಿಯಲ್ಲಿ ನಿಮ್ಮ ಬಾಕಿ ${money(balance)}.\n` +
       `Hello ${customer.name}, your balance at ${shopName} is ${money(balance)}.` +
       (upi ? `\nPay by UPI: ${upiLink(upiId, shopName, balance, "Khata")}` : ""),
     sms:

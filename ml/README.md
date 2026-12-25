@@ -23,6 +23,11 @@ and gives every word a tag:
 
 plus one score for "this sentence is shop talk, not billing".
 
+A sentence may hold both talk and an order ("ನಿನ್ನೆ ಎಲ್ಲಿ ಹೋಗಿದ್ದೆ, ಎರಡು kg ಸಕ್ಕರೆ"): the talk words are `O`,
+the score says "talk" only when there is no order at all. A remove word with no item ("ಎರಡು ತೆಗಿ",
+"ಅದನ್ನ ತೆಗೆದ್ಬಿಡು") means the last line (`removeLast`). Sentences longer than 32 words are read in
+overlapping parts (`NluModel.runLong`).
+
 Pointing each amount at the next or previous item is what makes any word order
 work, also mixed in one sentence. The app's own number/unit/item code
 (`numbers.ts`, `parser.ts`) turns the tagged words into values, so the model only
@@ -45,11 +50,22 @@ the same numbers as PyTorch.
 ```powershell
 python -m venv ml\.venv                       # once
 ml\.venv\Scripts\python -m pip install torch --index-url https://download.pytorch.org/whl/cpu numpy
-npx tsx ml/generate.ts 300000                 # labelled sentences → ml/data/ (train, valid, held-out test)
-ml\.venv\Scripts\python ml\train_nlu.py --epochs 9 --gate-extra ml/data/gate/test_v3.jsonl ml/data/gate/test_v4.jsonl
-                                              # → public/models/nlu.bin, nlu.json (~25-40 min on CPU)
+npx tsx ml/generate.ts 1200000                # labelled sentences → ml/data/ (train, valid, held-out test)
+ml\.venv\Scripts\python ml\train_nlu.py --epochs 12 --batch 768 --lr 3e-3 --gate-extra ml/data/gate/test_v3.jsonl ml/data/gate/test_v4.jsonl ml/data/gate/test_v5.jsonl
+                                              # → public/models/nlu.bin, nlu.json (~15 min on a small NVIDIA GPU)
 npx vitest run src/ml                         # parity + accuracy + the 40-sentence check + hotel/companion check
                                               # + the five trades (evalTrades.test.ts) + your conversation
+```
+
+**Teach meaning, not phrases.** When the app gets a sentence wrong, don't add that sentence. Put it in the
+exam (`src/ml/evalTalkData.ts`, never trained on: `generate.ts` leaves out anything in it) and teach the
+generator the grammar behind it: talk is built from who / when / where + verb root + ending, "take it off"
+from root + ending ("ತೆಗ್ದು" + "ಹಾಕು" + "ಪ್ಪ", "ರಿಮೂವ್" + "ಮಾಡೋ"), and invented words stand in for words
+nobody listed. Score a model before shipping it:
+
+```powershell
+ml\.venv\Scripts\python ml\train_nlu.py --out ml/data/try          # writes there, not to public/models
+$env:NLU_DIR="ml/data/try"; $env:TALK_REPORT="talk.txt"; npx vitest run src/ml/evalTalk.test.ts
 ```
 
 `ml/generate.ts` builds the training sentences from labelled pieces: every item's
@@ -109,9 +125,18 @@ phones download the new `nlu.bin` on their next start.
 
 ### Voice clips (opt-in, for speech recognition)
 
-Settings → **Save voice clips** (off by default). When Opeska records audio itself
-(own speech recognition in `asr/`), clips are kept with `saveAudioClip(text, blob)`.
-**Export voice clips** writes JSON lines:
+Settings → **Save voice clips** (off by default; the switch is also in the "say it your
+way" step of adding an item). Clips are kept with `saveAudioClip(text, blob, rec?)`:
+
+- **Item names** (`src/lib/sayItem.ts`, `src/components/SayItem.tsx`): when an item is added
+  or edited, the shopkeeper says it as at the counter ("ondu Gold Winner"). The word goes
+  into the item's `said` and `aliases`, so billing knows it at once. The recording is
+  labelled with the item's own Kannada spelling when the word is that name said their way
+  (`clipText`), and with the words as heard when it is another word ("cheeni").
+- **Billing sentences**, only with Opeska's own speech server (`asr/`): exported only after
+  the bill was saved without fixing the lines that sentence made (`clipsForTraining`).
+
+The newest 600 clips are kept. **Export voice clips** writes JSON lines:
 
 ```json
 {"id": "…", "at": 1765900000000, "text": "eradu kg sakkare", "mime": "audio/webm;codecs=opus", "audio_base64": "…"}
@@ -119,12 +144,13 @@ Settings → **Save voice clips** (off by default). When Opeska records audio it
 
 `text` must be the words that were said (the recogniser's text as the
 shopkeeper corrected it), not the bill lines: it is the transcript for
-fine-tuning speech recognition (`asr/finetune.py`). (Chrome's recogniser can't
-share the microphone on phones, so clips come only from Opeska's own recogniser.)
+fine-tuning speech recognition (`asr/finetune.py`). (The phone's
+recogniser can't share the microphone, so there the item name is said a second time for
+the recording, and billing sentences are not recorded.)
 
 ## What is not done yet
 
 - Syncing learning data from shops automatically (needs the server + sign-in);
   today it's an export file.
-- The app calling the speech server in `asr/` and saving voice clips.
+- Recording billing sentences where the phone's own recogniser does the hearing.
 - Replacing an item by voice ("uddina bele alla, kadale bele").

@@ -21,6 +21,8 @@ export interface Product {
   kn: string;
   /** Spoken names: Latin spellings and Kannada script. Learned aliases are added here too. */
   aliases: string[];
+  /** The shop's own words for it, said aloud when it was added (sayItem.ts); also in aliases */
+  said?: string[];
   type: "loose" | "packed";
   /** Loose only: what the price is per */
   unit?: Unit;
@@ -48,6 +50,8 @@ export interface BillLine {
   heard: string;
   /** true when the match was uncertain or a variant is missing: shown in yellow */
   check: boolean;
+  /** said aloud (not typed, scanned or tapped): the Free plan counts bills with these */
+  spoken?: boolean;
   /** Loose items billed by rupee amount ("hattu rupayi kothambari") */
   byAmount?: boolean;
 }
@@ -74,7 +78,7 @@ export interface Customer {
   phone?: string;
   /** when a khata reminder was last opened to send (see khata.ts) */
   remindedAt?: number;
-  /** agreed to get every bill by SMS / WhatsApp: sent by itself when the bill is saved */
+  /** agreed to get every bill by SMS / WhatsApp: sent by itself when the bill is saved (false: asked not to) */
   autoBill?: boolean;
 }
 
@@ -100,7 +104,7 @@ export interface Settings {
   speakTotal: boolean;
   beep: boolean;
   practice: boolean;
-  /** Opt-in: keep short voice clips of billing sentences to retrain speech recognition */
+  /** Opt-in: keep short voice clips (item names, billing sentences) to retrain speech recognition */
   saveAudio: boolean;
   lang: string;
   setupDone: boolean;
@@ -112,9 +116,11 @@ export interface Settings {
   parcel?: ParcelSetting;
   /** Show items often bought together with the ones on the bill (companion.ts) */
   suggest: boolean;
-  /** How bills go out through Opeska's message server (sendBill.ts) */
+  /** How bills go out through Opeska's server (sendBill.ts) */
   sendSms: boolean;
   sendWhatsapp: boolean;
+  /** Bills by SMS from this phone's SIM (phoneSms.ts). Missing = not asked yet */
+  phoneSms?: boolean;
 }
 
 /** off: no parcel charge · bill: one charge per bill · plate: a charge per plate/cup */

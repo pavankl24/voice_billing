@@ -98,6 +98,7 @@ export const BAKERY_PACK: PackItem[] = [
   CK("Doughnut", "ಡೋನಟ್", "doonat", "doughnut", "doughnut|donut|ಡೋನಟ್ಸ್|donuts|ಡೋನಟ್ಟು", PIECE),
   CK("Cream Roll", "ಕ್ರೀಮ್ ರೋಲ್", "kreem rol", "cream roll", "cream roll|ಕ್ರೀಂ ರೋಲ್|cream rolls|cone", { ...PIECE, pop: true }),
   CK("Swiss Roll", "ಸ್ವಿಸ್ ರೋಲ್", "svis rol", "swiss roll", "swiss roll|jam roll|ಜಾಮ್ ರೋಲ್", { sizes: "1 piece|1 packet", def: "1 piece" }),
+  CK("Pastry", "ಪೇಸ್ಟ್ರಿ", "pestri", "pastry", "pastry|pastries|ಪೇಸ್ಟ್ರೀ|cake pastry", PIECE),
   CK("Dry Cake", "ಡ್ರೈ ಕೇಕ್", "drai keek", "dry cake", "dry cake|ಒಣ ಕೇಕ್|cake slice|ಕೇಕ್ ಪೀಸ್", PER_KG_FIRST),
   CK("Eggless Cake", "ಎಗ್‌ಲೆಸ್ ಕೇಕ್", "egless keek", "eggless cake", "eggless cake|egg less cake|ಎಗ್ಲೆಸ್ ಕೇಕ್|eggless pastry"),
   CK("Photo Cake", "ಫೋಟೋ ಕೇಕ್", "photo keek", "photo cake", "photo cake|ಫೋಟೊ ಕೇಕ್", KG_CAKE),

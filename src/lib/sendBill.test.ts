@@ -11,14 +11,15 @@ const { idToken, listeners, native, signIn } = vi.hoisted(() => {
       addListener: vi.fn(async (name: string, f: (e: any) => void) => void (listeners[name] = f)),
       signInWithPhoneNumber: vi.fn(async (_: unknown) => {}),
     },
-    signIn: vi.fn(async (_auth: unknown, credential: unknown) => credential),
+    signIn: vi.fn(async (credential: unknown) => credential),
   };
 });
 vi.mock("./auth", () => ({ idToken }));
+vi.mock("./appCheck", () => ({ appCheckToken: async () => undefined }));
 vi.mock("@capacitor-firebase/authentication", () => ({ FirebaseAuthentication: native }));
-vi.mock("firebase/auth", () => ({ PhoneAuthProvider: { credential: (id: string, code: string) => ({ id, code }) }, signInWithCredential: signIn }));
+vi.mock("firebase/auth", () => ({ PhoneAuthProvider: { credential: (id: string, code: string) => ({ id, code }) } }));
 
-import { otpError, sendNativeOtp } from "./nativeOtp";
+import { sendNativeOtp, signInError } from "./nativeOtp";
 import { indianMobile } from "./phone";
 import { billMessage, channelsOf, resultText, sendBill, sendsItself, stillToSend } from "./sendBill";
 import type { State } from "./store";
@@ -71,7 +72,7 @@ describe("automatic bills", () => {
   });
   it("tells the shopkeeper in plain words", () => {
     expect(resultText({ sms: "sent", whatsapp: "off" })).toEqual({ ok: true, text: "SMS sent" });
-    expect(resultText({ sms: "sent", whatsapp: "failed" })).toEqual({ ok: false, text: "SMS sent · WhatsApp not sent" });
+    expect(resultText({ sms: "sent", whatsapp: "failed" })).toEqual({ ok: false, text: "SMS sent, WhatsApp not sent" });
     expect(resultText({ sms: "off", whatsapp: "off" }).ok).toBe(false);
   });
 });
@@ -84,35 +85,37 @@ describe("mobile numbers", () => {
 describe("OTP login in the Android app", () => {
   beforeEach(() => vi.clearAllMocks());
   it("signs in with the typed code", async () => {
-    const otp = sendNativeOtp({} as never, "+919876543210");
+    const otp = sendNativeOtp("+919876543210", signIn);
     await vi.waitFor(() => expect(native.signInWithPhoneNumber).toHaveBeenCalled());
     listeners.phoneCodeSent({ verificationId: "v1" });
     await (await otp).confirm("123456");
-    expect(signIn).toHaveBeenCalledWith({}, { id: "v1", code: "123456" });
+    expect(signIn).toHaveBeenCalledWith({ id: "v1", code: "123456" });
   });
   it("signs in by itself when the phone reads the SMS", async () => {
-    const otp = sendNativeOtp({} as never, "+919876543210");
+    const otp = sendNativeOtp("+919876543210", signIn);
     await vi.waitFor(() => expect(native.signInWithPhoneNumber).toHaveBeenCalled());
     listeners.phoneCodeSent({ verificationId: "v1" });
     await otp;
     listeners.phoneVerificationCompleted({ verificationCode: "654321" });
-    expect(signIn).toHaveBeenCalledWith({}, { id: "v1", code: "654321" });
+    expect(signIn).toHaveBeenCalledWith({ id: "v1", code: "654321" });
   });
   it("reports a failure, and never hangs when no OTP was sent", async () => {
-    const failed = expect(sendNativeOtp({} as never, "+919876543210")).rejects.toThrow("bad");
+    const failed = expect(sendNativeOtp("+919876543210", signIn)).rejects.toThrow("bad");
     await vi.waitFor(() => expect(native.signInWithPhoneNumber).toHaveBeenCalled());
     listeners.phoneVerificationFailed({ message: "bad", code: "auth/too-many-requests" });
     await failed;
     vi.clearAllMocks();
-    const none = expect(sendNativeOtp({} as never, "+919876543210")).rejects.toThrow("No OTP was sent");
+    const none = expect(sendNativeOtp("+919876543210", signIn)).rejects.toThrow("No OTP was sent");
     await vi.waitFor(() => expect(native.signInWithPhoneNumber).toHaveBeenCalled());
     listeners.phoneVerificationCompleted({});
     await none;
   });
   it("explains errors in plain words", () => {
-    expect(otpError({ code: "auth/invalid-verification-code" })).toContain("not right");
-    expect(otpError({ code: "auth/billing-not-enabled" })).toContain("isn't set up");
-    expect(otpError(new Error("API key not valid. Please pass a valid API key."))).toContain("isn't set up");
-    expect(otpError(new Error("something else"))).toBe("something else");
+    expect(signInError({ code: "auth/invalid-verification-code" })).toContain("not right");
+    expect(signInError(new Error("No credentials available"))).toContain("No Google account");
+    expect(signInError({ code: "auth/popup-closed-by-user" })).toBe("Sign-in was closed.");
+    expect(signInError({ code: "auth/billing-not-enabled" })).toContain("isn't set up");
+    expect(signInError(new Error("API key not valid. Please pass a valid API key."))).toContain("isn't set up");
+    expect(signInError(new Error("something else"))).toBe("something else");
   });
 });

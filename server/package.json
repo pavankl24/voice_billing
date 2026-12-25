@@ -1,5 +1,5 @@
 {
-  "name": "opeska-messages",
+  "name": "opeska-server",
   "private": true,
   "version": "0.1.0",
   "type": "module",

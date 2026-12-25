@@ -27,7 +27,7 @@ const EXAMPLES = [
   "ardha kg togari bele",
   "hattu rupayi kothambari",
   "ondu cothas coffee",
-  "ಎರಡು ಕೆಜಿ ಅಕ್ಕಿ",
+  "eradu kg akki",
 ];
 
 /** Move a line of the open bill (drag lift, or Move up/down in the editor). UI-only reorder. */
@@ -41,11 +41,26 @@ function moveLine(from: number, to: number) {
   });
 }
 
-/** Remove a line the owner threw away (a learning signal), folding its row away first. */
+/** Take a line off the bill (a learning signal), with a way back. */
 function dropLine(id: string, row?: Element | null) {
+  const at = getState().session.lines.findIndex((l) => l.id === id);
+  const line = getState().session.lines[at];
+  if (!line) return;
   foldAway(row, () => {
     lineRemoved(id);
     removeLine(id);
+    const p = getState().products.find((x) => x.id === line.productId);
+    toast({
+      kind: "info",
+      text: `${p?.kn || p?.name || "Item"} removed`,
+      action: {
+        label: "Undo",
+        run: () => {
+          setState((s) => ({ ...s, session: { ...s.session, status: "active", lines: [...s.session.lines.slice(0, at), line, ...s.session.lines.slice(at)] } }));
+          lineCorrected(line);
+        },
+      },
+    });
   });
 }
 
@@ -70,10 +85,10 @@ export default function BillScreen({ onOpenSettings }: { onOpenSettings?: (focus
     voice.status === "error" ? "error" : !listening || voice.asleep ? "off" : session.status === "active" ? "listening" : "waiting";
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
 
-  let hint = settings.wakeWord ? "Mic is off · tap the orb to listen" : "Tap the orb and speak";
+  let hint = settings.wakeWord ? "The microphone is off. Tap it to start." : "Tap the microphone and speak.";
   if (voice.error) hint = voice.error;
-  else if (listening && session.status === "idle") hint = "Listening… say the first item to start a bill";
-  else if (listening) hint = "Listening… say the items · tap the orb to pause";
+  else if (listening && session.status === "idle") hint = "Listening. Say the first item.";
+  else if (listening) hint = "Listening. Say the next item.";
 
   // For 5 seconds after each phrase, show exactly what the phone heard and what happened.
   const last = session.heard[0];
@@ -85,11 +100,11 @@ export default function BillScreen({ onOpenSettings }: { onOpenSettings?: (focus
   }, [last]);
   const recent = last && Date.now() - last.at < 5000 ? last : undefined;
   const heardNote = recent && {
-    added: "✓ added",
-    check: "⚠ check the yellow line",
-    command: "✓ done",
-    ignored: "not understood as billing",
-    waiting: "not added",
+    added: "Added",
+    check: "Check the yellow line",
+    command: "Done",
+    ignored: "Not understood",
+    waiting: "Not added",
   }[recent.result];
 
   const submitTyped = () => {
@@ -103,7 +118,7 @@ export default function BillScreen({ onOpenSettings }: { onOpenSettings?: (focus
     const hit = addScanned(code);
     if (hit) {
       if (settings.beep) beep("ok");
-      return `✓ ${hit.product.kn || hit.product.name} · ${hit.variant.label} · ${money(hit.variant.price)}`;
+      return `Added ${hit.product.kn || hit.product.name}, ${hit.variant.label}, ${money(hit.variant.price)}`;
     }
     if (settings.beep) beep("warn");
     setUnknownCode(code);
@@ -131,7 +146,7 @@ export default function BillScreen({ onOpenSettings }: { onOpenSettings?: (focus
     }
     if (session.status === "idle") setStatus("active");
     if (!setParcel(true)) {
-      toast({ kind: "info", text: "Set a parcel charge in Settings first · ಪಾರ್ಸೆಲ್ ಶುಲ್ಕ" });
+      toast({ kind: "info", text: "Set a parcel charge in Settings first" });
       onOpenSettings?.("parcel");
     }
   };
@@ -200,7 +215,6 @@ export default function BillScreen({ onOpenSettings }: { onOpenSettings?: (focus
         <div className="bill-head">
           <div className="grow">
             <b>{itemCount === 1 ? "1 item" : `${itemCount} items`}</b>
-            {!food && session.lines.length > 0 && <span className="muted small"> · tap to fix</span>}
           </div>
           <CustomerButton />
           {food && (
@@ -227,11 +241,10 @@ export default function BillScreen({ onOpenSettings }: { onOpenSettings?: (focus
       <div className="bill-lines" ref={linesRef}>
         {session.lines.length === 0 ? (
           <div className="empty">
-            <div className="empty-wave" aria-hidden><i /><i /><i /><i /><i /></div>
             <div className="empty-title">
-              {session.status === "active" ? "Bill is open — say the items" : "Speak to make a bill"}
+              {session.status === "active" ? "Say the items" : "Say what the customer wants"}
             </div>
-            <div className="small">Try saying (or tap one to test):</div>
+            <div>Speak the way you do in your shop. Tap a line to try it:</div>
             <div className="say-list">
               {EXAMPLES.map((e) => (
                 <button key={e} className="say" onClick={() => tryExample(e)}>“{e}”</button>
@@ -247,13 +260,13 @@ export default function BillScreen({ onOpenSettings }: { onOpenSettings?: (focus
                   key={l.id}
                   flip={l.id}
                   className={`line charge ${shownLines.has(l.id) ? "seen" : ""}`}
-                  label={`Parcel charge, ${money(l.amount)}. Swipe left to remove`}
+                  label={`Parcel charge, ${money(l.amount)}. Slide right to remove`}
                   onTap={() => {}}
-                  actions={[{ id: "remove", label: "Remove", aria: "Remove the parcel charge", icon: <Icon.trash />, tone: "danger", run: () => setParcel(false) }]}
+                  swipe={{ label: "Delete", icon: <Icon.trash />, tone: "danger", run: () => setParcel(false) }}
                 >
                   <span className="n charge-n" aria-hidden><ParcelIcon /></span>
                   <div className="grow">
-                    <div className="charge-name">Parcel charge · ಪಾರ್ಸೆಲ್ ಶುಲ್ಕ</div>
+                    <div className="charge-name">Parcel charge</div>
                     <div className="sub">{parcelSetting().mode === "plate" ? `${l.qty} × ${money(l.rate)} per plate` : "per bill"}</div>
                   </div>
                   <div className="amt">{money(l.amount)}</div>
@@ -265,13 +278,10 @@ export default function BillScreen({ onOpenSettings }: { onOpenSettings?: (focus
                 key={l.id}
                 flip={l.id}
                 className={`line ${l.check ? "check" : ""} ${shownLines.has(l.id) ? "seen" : ""}`}
-                label={`Line ${i + 1}: ${product?.name ?? "item"}, ${money(l.amount)}. Tap to fix`}
+                label={`Line ${i + 1}: ${product?.name ?? "item"}, ${money(l.amount)}. Tap to change, slide right to delete`}
                 onTap={(el) => setEditing({ id: l.id, from: el })}
                 lift={session.lines.length > 1 ? lift : undefined}
-                actions={[
-                  { id: "edit", label: "Edit", aria: `Edit ${product?.name ?? "line"}`, icon: <Icon.edit />, tone: "accent", run: (row) => setEditing({ id: l.id, from: row.querySelector<HTMLElement>(".swipe-fg") }) },
-                  { id: "remove", label: "Remove", aria: `Remove ${product?.name ?? "line"}`, icon: <Icon.trash />, tone: "danger", run: (row) => dropLine(l.id, row) },
-                ]}
+                swipe={{ label: "Delete", icon: <Icon.trash />, tone: "danger", run: (row) => dropLine(l.id, row) }}
               >
                 <LineRow n={i + 1} line={l} product={product} onPrice={(from) => setPricing({ id: l.id, from })} />
               </SwipeRow>
@@ -283,12 +293,12 @@ export default function BillScreen({ onOpenSettings }: { onOpenSettings?: (focus
       {sizeLine && sizeProduct && (
         <div className="size-ask">
           <div>
-            <b>{sizeProduct.kn || sizeProduct.name}</b> — which size? <span className="small muted">Say it (“ondu kg”) or tap</span>
+            <b>{sizeProduct.kn || sizeProduct.name}</b>: which size? <span className="small muted">Say it (“ondu kg”) or tap one.</span>
           </div>
           <div className="chips">
             {sizeProduct.variants?.map((v) => (
               <button key={v.id} className="chip" onClick={() => updateLine(sizeLine.id, { variantId: v.id, check: false })}>
-                {v.label}{v.price > 0 ? ` · ${money(v.price)}` : ""}
+                {v.label}{v.price > 0 ? ` ${money(v.price)}` : ""}
               </button>
             ))}
           </div>
@@ -299,24 +309,16 @@ export default function BillScreen({ onOpenSettings }: { onOpenSettings?: (focus
 
       <NewItemOffer />
 
-      <div className="heard">
-        {session.heard.slice(0, 6).map((h) => (
-          <span key={h.id} className={`h ${h.result}`} title={h.text}>
-            {h.result === "ignored" ? "💬 " : h.result === "waiting" ? "⏸ " : ""}{h.text}
-          </span>
-        ))}
-      </div>
-
       {typing && (
         <form className="typebar" onSubmit={(e) => { e.preventDefault(); submitTyped(); }}>
           <input
             className="field"
-            placeholder="Type what you'd say… e.g. eradu kg sakkare"
+            placeholder="eradu kg sakkare"
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
             autoFocus={speechSupported}
           />
-          <button className="btn primary" type="submit" aria-label="Add">↵</button>
+          <button className="btn primary" type="submit">Add</button>
         </form>
       )}
 
@@ -325,35 +327,33 @@ export default function BillScreen({ onOpenSettings }: { onOpenSettings?: (focus
           <div className="transcript live-words">{voice.interim}</div>
         ) : recent ? (
           <div className={`transcript heard-now ${recent.result}`}>
-            Heard: “{recent.text}” <span>· {heardNote}</span>
+            {recent.text} <span>{heardNote}</span>
           </div>
         ) : (
           <div className="transcript dim">{hint}</div>
         )}
+        <div className="dock-total" aria-live="off">
+          <span className="lbl2">Total</span>
+          <span className="val"><RollingNumber value={total} format={money} /></span>
+        </div>
         <div className="dock-row">
-          <div className="dock-side">
-            <button className="btn sm tool" onClick={() => setScanning(true)} aria-label="Scan barcode">
-              <Icon.scan /> Scan
-            </button>
-            <button className={`btn sm tool ${typing ? "on" : ""}`} onClick={() => setTyping((v) => !v)} aria-label="Type instead" aria-pressed={typing}>
-              <Icon.keyboard /> Type
-            </button>
-            <button
-              className="btn sm tool"
-              onClick={canResume && lastParked ? () => resumeParked(lastParked.id) : parkCurrent}
-              disabled={!session.lines.length && !canResume}
-              aria-label={canResume ? "Resume the bill on hold" : "Hold this bill"}
-            >
-              <IconSwap k={canResume ? "resume" : "hold"}>{canResume ? <Icon.play /> : <Icon.hold />}</IconSwap>
-              {canResume ? "Resume" : "Hold"}
-            </button>
-          </div>
-          <VoiceOrb size={150} mode={orbMode} asleep={listening && voice.asleep} level={() => engine.level()} onTap={toggleListening} />
-          <div className="dock-side right">
-            <div className="total-pill">
-              <div className="lbl2">Total · ಒಟ್ಟು</div>
-              <div className="val"><RollingNumber value={total} format={money} duration={420} /></div>
-            </div>
+          <button type="button" className="tool" onClick={() => setScanning(true)} aria-label="Scan barcode">
+            <Icon.scan /> Scan
+          </button>
+          <button type="button" className={`tool ${typing ? "on" : ""}`} onClick={() => setTyping((v) => !v)} aria-label="Type instead" aria-pressed={typing}>
+            <Icon.keyboard /> Type
+          </button>
+          <VoiceOrb size={78} mode={orbMode} level={() => engine.level()} onTap={toggleListening} />
+          <button
+            type="button"
+            className="tool"
+            onClick={canResume && lastParked ? () => resumeParked(lastParked.id) : parkCurrent}
+            disabled={!session.lines.length && !canResume}
+            aria-label={canResume ? "Resume the bill on hold" : "Hold this bill"}
+          >
+            {canResume ? <Icon.play /> : <Icon.hold />}
+            {canResume ? "Resume" : "Hold"}
+          </button>
             <button
               type="button"
               className="btn sm ok done-btn"
@@ -364,7 +364,7 @@ export default function BillScreen({ onOpenSettings }: { onOpenSettings?: (focus
                 if (first) {
                   // a bill can't go out with an item at ₹0: ask for its price first
                   const p = byId.get(first.productId);
-                  toast({ kind: "warn", text: `Price for ${p?.kn || p?.name || "this item"} first · ಬೆಲೆ ಹಾಕಿ` });
+                  toast({ kind: "warn", text: `Price for ${p?.kn || p?.name || "this item"} first` });
                   const row = linesRef.current?.querySelector<HTMLElement>(`[data-flip="${first.id}"] .swipe-fg`);
                   // bring the line into view first, so the price sheet grows out of it
                   row?.scrollIntoView({ block: "nearest" });
@@ -374,9 +374,8 @@ export default function BillScreen({ onOpenSettings }: { onOpenSettings?: (focus
                 setStatus("review");
               }}
             >
-              <Icon.check /> Done
+              Done
             </button>
-          </div>
         </div>
       </div>
 
@@ -391,7 +390,7 @@ export default function BillScreen({ onOpenSettings }: { onOpenSettings?: (focus
         />
       )}
       {scanning && (
-        <Scanner title="Scan packs · each scan adds one" continuous onCode={onScan} onClose={() => setScanning(false)} />
+        <Scanner title="Scan packs" continuous onCode={onScan} onClose={() => setScanning(false)} />
       )}
       {unknownCode && (
         <BarcodeLink
@@ -407,7 +406,7 @@ export default function BillScreen({ onOpenSettings }: { onOpenSettings?: (focus
         <LinePrice line={priceFor} product={byId.get(priceFor.productId)} from={pricing.from} onClose={() => setPricing(null)} />
       )}
       {voice.pendingPrice && (
-        <Sheet title="Change price? · ಬೆಲೆ ಬದಲಿಸಬೇಕೆ?" onClose={clearPendingPrice}>
+        <Sheet title="Change price?" onClose={clearPendingPrice}>
           <PriceConfirm />
         </Sheet>
       )}
@@ -422,22 +421,17 @@ function LineRow({ n, line, product, onPrice }: { n: number; line: BillLine; pro
     <>
       <span className="n">{n}</span>
       <div className="grow">
-        <div className="name">{product?.kn ?? "?"}</div>
-        <div className="sub">
-          {product?.name} · {qtyText(line, product)}
-          {product?.type === "loose" && !line.byAmount && !noPrice && ` · ${money(line.rate)}/${product.unit === "litre" ? "l" : "kg"}`}
-        </div>
-        {needsVariant && (
-          <div className="variant-pick" onClick={(e) => e.stopPropagation()}>
-            {product?.variants?.map((v) => (
-              <button key={v.id} className="chip" onClick={() => updateLine(line.id, { variantId: v.id, check: false })}>
-                {v.label}{v.price > 0 ? ` · ${money(v.price)}` : ""}
-              </button>
-            ))}
-          </div>
-        )}
-        {line.check && !needsVariant && !noPrice && <div className="fix">Check this · tap to fix</div>}
+        <div className="name">{product?.kn || product?.name || "?"}</div>
+        {product?.kn && <div className="sub">{product.name}</div>}
+        {needsVariant && <div className="fix">Which size?</div>}
+        {line.check && !needsVariant && !noPrice && <div className="fix">Check this. Tap to fix.</div>}
       </div>
+      {!needsVariant && (
+        <div className="qty">
+          {qtyText(line, product)}
+          {product?.type === "loose" && !line.byAmount && !noPrice && <small>{money(line.rate)} a {product.unit === "litre" ? "litre" : "kg"}</small>}
+        </div>
+      )}
       {noPrice ? (
         <button
           type="button"
@@ -452,7 +446,7 @@ function LineRow({ n, line, product, onPrice }: { n: number; line: BillLine; pro
           price?
         </button>
       ) : (
-        <div className="amt">{needsVariant ? "—" : money(line.amount)}</div>
+        <div className="amt">{needsVariant ? "" : money(line.amount)}</div>
       )}
     </>
   );
@@ -501,15 +495,14 @@ function LineEditor({ line, index, count, from, products, onClose }: {
   };
 
   return (
-    <Sheet title={`${product.kn} · ${product.name}`} onClose={onClose} from={from}>
+    <Sheet title={[product.kn, product.name].filter(Boolean).join(", ")} onClose={onClose} from={from}>
       {!changing ? (
         <div className="stack">
-          {line.heard && <div className="small muted">Heard: “{line.heard}”</div>}
           {product.type === "packed" && (
             <div className="chips">
               {product.variants?.map((v) => (
                 <button key={v.id} className={`chip ${v.id === line.variantId ? "on" : ""}`} onClick={() => updateLine(line.id, { variantId: v.id, check: false })}>
-                  {v.label}{v.price > 0 ? ` · ${money(v.price)}` : ""}
+                  {v.label}{v.price > 0 ? ` ${money(v.price)}` : ""}
                 </button>
               ))}
             </div>
@@ -522,7 +515,7 @@ function LineEditor({ line, index, count, from, products, onClose }: {
             </div>
             <button className="btn qty-btn" aria-label="More" onClick={() => updateLine(line.id, { qty: +(line.qty + step).toFixed(3), byAmount: false, check: false })}>+</button>
           </div>
-          <button className="btn block" onClick={() => setChanging(true)}>Wrong item? Change · ಬೇರೆ ಸಾಮಾನು</button>
+          <button className="btn block" onClick={() => setChanging(true)}>Wrong item? Change</button>
           {count > 1 && (
             <div className="row move-row">
               <button className="btn sm" disabled={index <= 0} onClick={() => moveLine(index, index - 1)} aria-label="Move this line up">
@@ -543,23 +536,23 @@ function LineEditor({ line, index, count, from, products, onClose }: {
                 setTimeout(() => dropLine(line.id, row), row ? 330 : 0);
               }}
             >
-              Remove · ತೆಗಿ
+              Remove
             </button>
-            <button className="btn ok grow" onClick={() => { updateLine(line.id, { check: false }); onClose(); }}>OK ✓</button>
+            <button className="btn ok grow" onClick={() => { updateLine(line.id, { check: false }); onClose(); }}>OK</button>
           </div>
         </div>
       ) : (
         <div className="stack">
-          <input className="field" placeholder="Search item… ಹುಡುಕಿ" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
-          <div className="small muted">The app will remember that “{line.heard}” means the item you pick.</div>
+          <input className="field" placeholder="Search item…" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+          <div className="small muted">Opeska remembers what you called it, for next time.</div>
           <div className="stack" style={{ maxHeight: 340, overflowY: "auto" }}>
             {results.map((p) => (
               <button key={p.id} className="list-item" onClick={() => pick(p)}>
                 <div className="grow">
-                  <div className="kn">{p.kn}</div>
-                  <div className="small muted">{p.name}</div>
+                  <div className="kn">{p.kn || p.name}</div>
+                  {p.kn && <div className="small muted">{p.name}</div>}
                 </div>
-                <span className="small muted">{p.type === "loose" ? ((p.price ?? 0) > 0 ? `${money(p.price ?? 0)}/${p.unit === "litre" ? "l" : "kg"}` : "price?") : p.variants?.map((v) => v.label).join(" · ")}</span>
+                <span className="small muted">{p.type === "loose" ? ((p.price ?? 0) > 0 ? `${money(p.price ?? 0)}/${p.unit === "litre" ? "l" : "kg"}` : "price?") : p.variants?.map((v) => v.label).join(", ")}</span>
               </button>
             ))}
           </div>
@@ -582,8 +575,8 @@ function PriceConfirm() {
   return (
     <div className="stack">
       <div className="card">
-        <div className="kn" style={{ fontSize: 20 }}>{p.kn} {pc.variant ? `· ${pc.variant.label}` : ""}</div>
-        <div className="big">{money(old ?? 0)} → {money(pc.price)}</div>
+        <div className="kn" style={{ fontSize: 20 }}>{p.kn || p.name} {pc.variant ? pc.variant.label : ""}</div>
+        <div className="big">{money(old ?? 0)} to {money(pc.price)}</div>
       </div>
       {needsVariant && <div className="note warn">Say the pack size too, e.g. “cothas ainooru gram bele …”</div>}
       {pin && <input className="field" type="password" inputMode="numeric" placeholder="Owner PIN" value={typed} onChange={(e) => setTyped(e.target.value)} />}
@@ -616,11 +609,11 @@ function LinePrice({ line, product, from, onClose }: { line: BillLine; product?:
     priceLine(line.id, Math.round(n * 100) / 100);
     if (getState().settings.beep) beep("ok");
     haptic([12, 30, 18]);
-    toast({ kind: "ok", text: `${product.kn || product.name}: ${money(n)} ${per} · saved` });
+    toast({ kind: "ok", text: `${product.kn || product.name}: ${money(n)} ${per}, saved` });
     onClose();
   };
   return (
-    <Sheet title={`${product.kn || product.name} · price`} onClose={onClose} from={from}>
+    <Sheet title={`${product.kn || product.name}`} onClose={onClose} from={from}>
       <form
         className="stack"
         onSubmit={(e) => {
@@ -629,7 +622,7 @@ function LinePrice({ line, product, from, onClose }: { line: BillLine; product?:
         }}
       >
         <div className="small muted">
-          {product.name} has no price yet. Type your selling price {per} — it is saved to the item, so this is asked only once.
+          {product.name} has no price yet. Type your selling price {per}. It is saved with the item, so you are asked only once.
         </div>
         <label className="pr-input big">
           <span aria-hidden>₹</span>

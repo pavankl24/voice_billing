@@ -5,6 +5,11 @@ import { initializeApp, type FirebaseApp } from "firebase/app";
 import {
   GoogleAuthProvider,
   RecaptchaVerifier,
+  deleteUser,
+  reauthenticateWithCredential,
+  reauthenticateWithPhoneNumber,
+  reauthenticateWithPopup,
+  signInWithCredential,
   getAuth,
   onAuthStateChanged,
   signInWithPhoneNumber,
@@ -12,7 +17,8 @@ import {
   signOut as fbSignOut,
   type Auth,
 } from "firebase/auth";
-import { otpError, sendNativeOtp, type OtpSent } from "./nativeOtp";
+import { startAppCheck } from "./appCheck";
+import { sendNativeOtp, signInError, type OtpSent } from "./nativeOtp";
 import { indianMobile } from "./phone";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
@@ -30,6 +36,7 @@ let app: FirebaseApp | undefined;
 let auth: Auth | undefined;
 if (firebaseReady) {
   app = initializeApp(config);
+  startAppCheck(app);
   auth = getAuth(app);
   auth.languageCode = "kn";
 }
@@ -45,17 +52,35 @@ export async function idToken(): Promise<string | null> {
   return (await auth?.currentUser?.getIdToken()) ?? null;
 }
 
+/** Deletes the login itself. Firebase wants the owner to have signed in moments ago. */
+export async function deleteLogin(): Promise<void> {
+  if (!auth?.currentUser) throw new Error("Sign in first");
+  await deleteUser(auth.currentUser).catch((e) => {
+    throw new Error(signInError(e));
+  });
+}
+
+/** Google sign-in on Android: Google's own account sheet (its web page refuses to open inside apps). */
+async function nativeGoogle() {
+  const { FirebaseAuthentication } = await import("@capacitor-firebase/authentication");
+  const { credential } = await FirebaseAuthentication.signInWithGoogle({ skipNativeAuth: true });
+  if (!credential?.idToken) throw new Error("Google didn't confirm the account. Try again.");
+  return GoogleAuthProvider.credential(credential.idToken);
+}
+
 export interface User {
   uid: string;
   name: string;
   via: "google" | "phone" | "demo";
+  phone?: string;
 }
 
 interface AuthCtx {
   user: User | null;
   loading: boolean;
-  signInGoogle: () => Promise<void>;
-  sendOtp: (phone: string, buttonId: string) => Promise<void>;
+  /** `again`: the owner, already signed in, proves who they are (before deleting the account) */
+  signInGoogle: (again?: boolean) => Promise<void>;
+  sendOtp: (phone: string, buttonId: string, again?: boolean) => Promise<void>;
   verifyOtp: (code: string) => Promise<void>;
   signInDemo: () => void;
   signOut: () => Promise<void>;
@@ -82,6 +107,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           uid: u.uid,
           name: u.displayName || u.phoneNumber || "Owner",
           via: u.phoneNumber ? "phone" : "google",
+          phone: u.phoneNumber ?? undefined,
         });
       } else if (!localStorage.getItem(DEMO_KEY)) setUser(null);
       setLoading(false);
@@ -91,27 +117,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value: AuthCtx = {
     user,
     loading,
-    async signInGoogle() {
+    async signInGoogle(again) {
       if (!auth) throw new Error("Firebase is not set up yet");
-      await signInWithPopup(auth, new GoogleAuthProvider());
+      const owner = again ? auth.currentUser : null;
+      try {
+        if (Capacitor.isNativePlatform()) {
+          const c = await nativeGoogle();
+          await (owner ? reauthenticateWithCredential(owner, c) : signInWithCredential(auth, c));
+        } else await (owner ? reauthenticateWithPopup(owner, new GoogleAuthProvider()) : signInWithPopup(auth, new GoogleAuthProvider()));
+      } catch (e) {
+        throw new Error(signInError(e));
+      }
     },
-    async sendOtp(phone, buttonId) {
-      if (!auth) throw new Error("Firebase is not set up yet");
+    async sendOtp(phone, buttonId, again) {
+      const a = auth;
+      if (!a) throw new Error("Firebase is not set up yet");
+      const owner = again ? a.currentUser : null;
       const full = phone.trim().startsWith("+") && !phone.trim().startsWith("+91") ? phone.replace(/[^\d+]/g, "") : indianMobile(phone);
       if (!full) throw new Error("That is not a mobile number. Type the 10 digits.");
       try {
         if (Capacitor.isNativePlatform()) {
-          setConfirmation(await sendNativeOtp(auth, full));
+          setConfirmation(await sendNativeOtp(full, (c) => (owner ? reauthenticateWithCredential(owner, c) : signInWithCredential(a, c))));
           return;
         }
         verifier?.clear();
         // reCAPTCHA can only be drawn once in an element, so each try gets its own
         const holder = document.createElement("div");
         document.getElementById(buttonId)?.after(holder);
-        verifier = new RecaptchaVerifier(auth, holder, { size: "invisible" });
-        setConfirmation(await signInWithPhoneNumber(auth, full, verifier));
+        verifier = new RecaptchaVerifier(a, holder, { size: "invisible" });
+        setConfirmation(await (owner ? reauthenticateWithPhoneNumber(owner, full, verifier) : signInWithPhoneNumber(a, full, verifier)));
       } catch (e) {
-        throw new Error(otpError(e));
+        throw new Error(signInError(e));
       }
     },
     async verifyOtp(code) {
@@ -119,7 +155,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         await confirmation.confirm(code);
       } catch (e) {
-        throw new Error(otpError(e));
+        throw new Error(signInError(e));
       }
     },
     signInDemo() {

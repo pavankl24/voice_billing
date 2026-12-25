@@ -2,20 +2,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { indianMobile, plain } from "./bill";
 import { handle, type Deps } from "./handler";
-import { indiaDay, release, reserve, type Store } from "./limits";
+import { memoryAccounts, memory } from "./memory.test-helper";
+import { indiaDay, release, reserve } from "./limits";
 
 const KEYS = { MSG91_AUTHKEY: "k", MSG91_TEMPLATE_ID: "t", WHATSAPP_TOKEN: "w", WHATSAPP_PHONE_ID: "42", WHATSAPP_TEMPLATE: "opeska_bill" };
 const BILL = { billId: "bill1234", to: "98765 43210", shop: "Sri Lakshmi Stores", total: 278, paid: 200, items: "Sugar 2 kg ₹90, Milk 1.5 l ₹80", channels: ["sms", "whatsapp"] };
 
-const memory = (): Store => {
-  const m = new Map<string, unknown>();
-  return {
-    get: async (k) => m.get(k) as never,
-    put: async (k, v) => void m.set(k, v),
-    delete: async (k) => m.delete(k),
-    list: async ({ prefix }) => new Map([...m].filter(([k]) => k.startsWith(prefix))),
-  };
-};
 const ok = (url: string) => Response.json(url.includes("msg91") ? { type: "success", message: "1" } : { messages: [{ id: "wamid.1" }] });
 
 function setup(answer: (url: string) => Response | Promise<Response> = ok, more: Partial<Deps> = {}, limit = 10) {
@@ -31,6 +23,15 @@ function setup(answer: (url: string) => Response | Promise<Response> = ok, more:
       calls.push({ url, headers: init.headers as Record<string, string>, body: JSON.parse(init.body as string) });
       return answer(url);
     }) as unknown as typeof fetch,
+    plans: { on: false, freeVoiceBills: 10, proProduct: "opeska_pro", packs: { messages_500: 500 } },
+    accounts: memoryAccounts(() => 0),
+    play: null,
+    hash: async (x) => `#${x}`,
+    now: () => 0,
+    realApp: async () => true,
+    calm: async () => true,
+    mayBuy: async () => true,
+    forgetBills: async () => {},
     ...more,
   };
   const post = async (body: unknown, token = "good", origin = "https://localhost") => {

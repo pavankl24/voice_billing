@@ -15,6 +15,9 @@ interface LekkaSpeechPlugin {
   start(o: { id: number; lang: string; interim: boolean; maxAlternatives: number; biasing: string[] }): Promise<void>;
   stop(o: { id: number }): Promise<void>;
   abort(o: { id: number }): Promise<void>;
+  /** says it aloud, Kannada if the phone has that voice; answers when done. lang "" = the phone can't speak */
+  say(o: { kn: string; en: string }): Promise<{ lang?: "kn" | "en" | "" } | undefined>;
+  hush(): Promise<void>;
   checkPermissions(): Promise<{ microphone: PermState }>;
   requestPermissions(o?: { permissions: string[] }): Promise<{ microphone: PermState }>;
   addListener(event: string, fn: (d: any) => void): Promise<PluginListenerHandle>;
@@ -105,6 +108,20 @@ export class NativeRecognition {
     this.onerror?.({ error });
     this.onend?.();
   }
+}
+
+/** Say it with the phone's own voice (the in-app web view has none). Resolves when it has been said. */
+export async function nativeSay(kn: string, en: string): Promise<"kn" | "en" | "none" | undefined> {
+  try {
+    const r = await LekkaSpeech.say({ kn, en });
+    return r?.lang === "" ? "none" : r?.lang;
+  } catch {
+    return "none";
+  }
+}
+
+export function nativeHush() {
+  void LekkaSpeech.hush().catch(() => {});
 }
 
 /** Microphone permission in the app: Android's own "Allow Opeska to record audio?" pop-up. */

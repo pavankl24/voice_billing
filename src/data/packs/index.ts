@@ -10,20 +10,19 @@ export type ShopType = "grocery" | "vegetables" | "veg-hotel" | "nonveg-hotel" |
 export interface ShopTypeInfo {
   id: ShopType;
   en: string;
-  kn: string;
   /** false: listed as "coming soon" */
   ready: boolean;
 }
 
 /** Order shown in setup. Medical shops are left out on purpose for now. */
 export const SHOP_TYPES: ShopTypeInfo[] = [
-  { id: "grocery", en: "Grocery / kirana", kn: "ದಿನಸಿ ಅಂಗಡಿ", ready: true },
-  { id: "veg-hotel", en: "Veg hotel / darshini", kn: "ಸಸ್ಯಾಹಾರಿ ಹೋಟೆಲ್", ready: true },
-  { id: "vegetables", en: "Vegetables and fruits", kn: "ತರಕಾರಿ ಮತ್ತು ಹಣ್ಣು", ready: true },
-  { id: "nonveg-hotel", en: "Non-veg hotel", kn: "ಮಾಂಸಾಹಾರಿ ಹೋಟೆಲ್", ready: true },
-  { id: "street-food", en: "Street food / chaats", kn: "ಚಾಟ್ಸ್ / ಫಾಸ್ಟ್ ಫುಡ್", ready: true },
-  { id: "bakery", en: "Bakery and sweets", kn: "ಬೇಕರಿ ಮತ್ತು ಸಿಹಿ", ready: true },
-  { id: "hardware", en: "Hardware", kn: "ಹಾರ್ಡ್‌ವೇರ್", ready: true },
+  { id: "grocery", en: "Grocery / kirana", ready: true },
+  { id: "veg-hotel", en: "Veg hotel / darshini", ready: true },
+  { id: "vegetables", en: "Vegetables and fruits", ready: true },
+  { id: "nonveg-hotel", en: "Non-veg hotel", ready: true },
+  { id: "street-food", en: "Street food / chaats", ready: true },
+  { id: "bakery", en: "Bakery and sweets", ready: true },
+  { id: "hardware", en: "Hardware", ready: true },
 ];
 
 export interface PackItem extends CatalogItem {

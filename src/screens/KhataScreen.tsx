@@ -1,8 +1,8 @@
 import { useMemo, useRef, useState } from "react";
 import { pulse, useFlipList } from "../components/feel";
-import { AvatarFan, Scramble, SwipeRow } from "../components/fx";
-import { RollingNumber, SearchExpand } from "../components/motion";
-import { Icon, Sheet } from "../components/ui";
+import { SwipeRow } from "../components/fx";
+import { RollingNumber } from "../components/motion";
+import { Icon, SearchField, Sheet } from "../components/ui";
 import { keyWords } from "../lib/kannada";
 import { money } from "../lib/billing";
 import { daysText, dueOf, dueReminders, reminderTexts, REMIND_AFTER_DAYS } from "../lib/khata";
@@ -38,33 +38,24 @@ export default function KhataScreen() {
   return (
     <div>
       <div className="stat wide owe-hero">
-        <div className="k">To collect · ಬರಬೇಕಾದ ಸಾಲ</div>
-        <div className="v" style={{ color: "var(--warn)" }}><RollingNumber value={outstanding} format={money} from={0} /></div>
+        <div className="k">To collect</div>
+        <div className="v" style={{ color: "var(--warn)" }}><RollingNumber value={outstanding} format={money} /></div>
         <div className="small muted">
           {owing.length === 1 ? "1 customer owes money" : `${owing.length} customers owe money`}
         </div>
-        {/* who owes: a stack of faces that fans out with names */}
-        <AvatarFan
-          label={`${owing.length} customers owe money`}
-          people={owing.map((r) => r.c)}
-          onPick={(id, el) => {
-            const c = state.customers.find((x) => x.id === id);
-            if (c) setOpen({ c, from: rowOf(id) ?? el });
-          }}
-        />
       </div>
 
       {due.length > 0 && (
         <section className="due-card" aria-label="Khata reminders due">
           <div>
-            <b>{due.length === 1 ? "1 reminder to send" : `${due.length} reminders to send`} · ಬಾಕಿ ನೆನಪಿಸಿ</b>
+            <b>{due.length === 1 ? "1 reminder to send" : `${due.length} reminders to send`}</b>
             <div className="small muted">Unpaid for {REMIND_AFTER_DAYS} days or more. Your phone opens the message; you press send.</div>
           </div>
           {due.slice(0, 3).map((d) => (
             <div key={d.customer.id} className="due-row">
               <button type="button" className="due-who" onClick={(e) => setOpen({ c: d.customer, from: rowOf(d.customer.id) ?? e.currentTarget })}>
                 <b>{d.customer.name}</b>
-                <span className="small muted">{money(d.balance)} · {daysText(d.days)}</span>
+                <span className="small muted">{money(d.balance)}, {daysText(d.days)}</span>
               </button>
               <ReminderLinks customer={d.customer} balance={d.balance} short />
             </div>
@@ -74,11 +65,10 @@ export default function KhataScreen() {
       )}
 
       <div className="list-head">
-        <SearchExpand value={q} onChange={setQ} placeholder="Search name or phone" label="Search customers">
-          <div className="section-title" style={{ margin: 0 }}><Scramble text="Customers · ಗ್ರಾಹಕರು" once="title:customers" /></div>
-        </SearchExpand>
+        <div className="section-title grow" style={{ margin: 0 }}>Customers</div>
         <button className="btn sm" onClick={() => setAdding(true)}><Icon.plus /> Add</button>
       </div>
+      {rows.length > 0 && <SearchField value={q} onChange={setQ} placeholder="Name or phone number" />}
       <div className="stack rows" ref={listRef} style={{ position: "relative" }}>
         {rows.length === 0 && (
           <div className="empty-card">
@@ -94,27 +84,14 @@ export default function KhataScreen() {
             className="list-item"
             label={`${c.name}, ${bal > 0 ? `owes ${money(bal)}` : "nothing owed"}. Open`}
             onTap={(el) => setOpen({ c, from: el })}
-            actions={[
-              ...(c.phone
-                ? [{
-                    id: "call", label: "Call", aria: `Call ${c.name}`, icon: <Icon.phone />, tone: "ok" as const,
-                    run: () => {
-                      window.location.href = `tel:${c.phone}`;
-                    },
-                  }]
-                : []),
-              {
-                id: "settle", label: "Settle", aria: `Settle ${c.name}'s balance`, icon: <Icon.wallet />, tone: "accent" as const,
-                run: (row: HTMLElement) => setOpen({ c, from: row.querySelector<HTMLElement>(".swipe-fg"), settle: true }),
-              },
-            ]}
+            swipe={{ label: "Settle", icon: <Icon.wallet />, tone: "accent", run: () => setOpen({ c, from: null, settle: true }) }}
           >
             <span className="avatar" aria-hidden>{c.name.trim().charAt(0).toUpperCase() || "?"}</span>
             <div className="grow">
               <div className="li-title">{c.name}</div>
-              <div className="small muted">{c.phone ?? "no phone"}{bal > 0 && days > 0 && ` · unpaid ${daysText(days)}`}</div>
+              <div className="small muted">{c.phone ?? "no phone"}{bal > 0 && days > 0 && `, unpaid ${daysText(days)}`}</div>
             </div>
-            <div style={{ fontWeight: 800, fontSize: 18, color: bal > 0 ? "var(--warn)" : "var(--ok)" }}>
+            <div className="owe-amt" style={{ color: bal > 0 ? "var(--warn)" : "var(--muted)" }}>
               <RollingNumber value={bal} format={money} />
             </div>
           </SwipeRow>
@@ -143,7 +120,7 @@ function ReminderLinks({ customer, balance, short }: { customer: Customer; balan
         aria-label={`SMS reminder to ${customer.name}`}
         onClick={reminded}
       >
-        {short ? "SMS" : "💬 SMS reminder"}
+        {short ? "SMS" : "SMS reminder"}
       </a>
       <a className={`btn ${size} wa`} href={whatsappLink(text.whatsapp, customer.phone)} target="_blank" rel="noreferrer" aria-label={`WhatsApp reminder to ${customer.name}`} onClick={reminded}>
         WhatsApp
@@ -172,15 +149,16 @@ function CustomerSheet({ customer, from, settle, onClose }: { customer: Customer
     <Sheet title={customer.name} onClose={onClose} from={from}>
       <div className="stack">
         <div ref={hero} className={`card total-hero plain ${bal > 0 ? "" : "clear"}`}>
-          <div className="muted small">Balance · ಬಾಕಿ</div>
+          <div className="muted small">Balance</div>
           <div className="huge" style={{ color: bal > 0 ? "var(--warn)" : "var(--ok)" }}><RollingNumber value={bal} format={money} /></div>
         </div>
-        <label className="lbl">Payment received · ಹಣ ಬಂತು</label>
-        <div className="row">
-          <input className="field" inputMode="decimal" placeholder="Amount" value={amt} onChange={(e) => setAmt(e.target.value)} autoFocus={settle} />
+        <label className="lbl">Payment received</label>
+        <div className="row wrap">
+          <input className="field amount" inputMode="decimal" placeholder="Amount" value={amt} onChange={(e) => setAmt(e.target.value)} autoFocus={settle} />
           <button className="btn sm ok" onClick={() => receive("cash")}>Cash</button>
           <button className="btn sm primary" onClick={() => receive("upi")}>UPI</button>
         </div>
+        {customer.phone && <a className="btn block" href={`tel:${customer.phone}`}><Icon.phone /> Call {customer.phone}</a>}
         {bal > 0 && (
           <div className="row">
             <ReminderLinks customer={customer} balance={bal} />

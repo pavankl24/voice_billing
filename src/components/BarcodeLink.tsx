@@ -21,7 +21,7 @@ export default function BarcodeLink({ code, onLinked, onClose, onNew }: Props) {
     (p) => p.type === "packed" && (!k || [p.name, p.kn, ...p.aliases].some((a) => keyWords(a).join("").includes(k))),
   );
   return (
-    <Sheet title="New barcode · which item is it?" onClose={onClose}>
+    <Sheet title="Which item has this barcode?" onClose={onClose}>
       <div className="stack">
         <div className="note small">
           Barcode <b>{code}</b> isn't linked yet. Pick the pack once; next time scanning adds it straight away.
@@ -41,7 +41,7 @@ export default function BarcodeLink({ code, onLinked, onClose, onNew }: Props) {
               >
                 <div className="grow">
                   <div className="kn">{p.kn || p.name}</div>
-                  <div className="small muted">{p.name} · {v.label}{v.barcode ? " · has a barcode" : ""}</div>
+                  <div className="small muted">{p.name}, {v.label}{v.barcode ? ", has a barcode" : ""}</div>
                 </div>
                 <b>{money(v.price)}</b>
               </button>

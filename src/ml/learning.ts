@@ -105,7 +105,7 @@ export function snapshot(lines: BillLine[]): Map<string, string> {
   return new Map(lines.map((l) => [l.id, `${l.productId}|${l.qty}|${l.variantId}`]));
 }
 
-/** Log one sentence heard on the Bill screen and the lines it added or changed. */
+/** Log one sentence heard on the Bill screen and the lines it added or changed. Returns the record's id. */
 export function logSentence(args: {
   text: string;
   alts: string[];
@@ -115,7 +115,9 @@ export function logSentence(args: {
   source: "model" | "rules";
   modelVersion?: number;
   predicted?: { tags: Tag[]; talk: number };
-}): void {
+  /** the words as the model read them (a joined word is two: "ಒಂದೊಳ್ಳೆ") */
+  tokens?: string[];
+}): string {
   // the parcel charge line is not something the sentence said: never learned from
   const lines = args.after
     .filter((l) => l.productId !== PARCEL_ID && args.before.get(l.id) !== `${l.productId}|${l.qty}|${l.variantId}`)
@@ -125,7 +127,7 @@ export function logSentence(args: {
     at: Date.now(),
     text: args.text,
     alts: args.alts.slice(0, 3),
-    tokens: tokenize(args.text),
+    tokens: args.tokens ?? tokenize(args.text),
     source: args.source,
     modelVersion: args.modelVersion,
     predicted: args.predicted,
@@ -138,6 +140,7 @@ export function logSentence(args: {
   for (const l of lines) byLine.set(l.lineId, rec.id);
   if (recent.size > 300) recent.delete(recent.keys().next().value!);
   void put("records", rec).catch(() => {});
+  return rec.id;
 }
 
 /** The shopkeeper changed a line by hand (item or quantity): that's a correction. */
@@ -309,16 +312,43 @@ export async function clearLearning(): Promise<void> {
 }
 
 // ── voice clips (opt-in, for retraining speech recognition) ──
-export interface AudioClip { id: string; at: number; text: string; mime: string; data: Blob }
-
-/** Keep a voice clip with what was heard (only when the shop turned "Save voice clips" on). */
-export async function saveAudioClip(text: string, data: Blob): Promise<void> {
-  await put("audio", { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at: Date.now(), text, mime: data.type, data });
+export interface AudioClip {
+  id: string;
+  at: number;
+  text: string;
+  mime: string;
+  data: Blob;
+  /** a billing sentence: its LearnRecord. Missing for an item name said while adding it (its words are certain). */
+  rec?: string;
 }
+
+/** About 60 MB of recordings; the oldest go first (ids start with the time, so they sort by age). */
+const MAX_CLIPS = 600;
+
+/** Keep a voice clip with what was said (only when the shop turned "Save voice clips" on). */
+export async function saveAudioClip(text: string, data: Blob, rec?: string): Promise<void> {
+  await put("audio", { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), at: Date.now(), text, mime: data.type, data, ...(rec && { rec }) });
+  const db = await idb();
+  if (!db) return;
+  const store = db.transaction("audio", "readwrite").objectStore("audio");
+  const keys = store.getAllKeys();
+  keys.onsuccess = () => keys.result.slice(0, -MAX_CLIPS).forEach((k) => store.delete(k));
+}
+
+/** Billing sentences count only once their bill was saved without fixing what was heard. */
+export function clipsForTraining(clips: AudioClip[], records: LearnRecord[]): AudioClip[] {
+  const confirmed = new Set(records.filter((r) => r.outcome === "confirmed").map((r) => r.id));
+  return clips.filter((c) => !c.rec || confirmed.has(c.rec));
+}
+
+const trainingClips = async () => clipsForTraining(await all<AudioClip>("audio"), await all<LearnRecord>("records"));
+
+/** How many voice clips an export would hold. */
+export const audioClipCount = async () => (await trainingClips()).length;
 
 /** Voice clips as JSON lines with base64 audio, for the speech-recognition fine-tuning script. */
 export async function exportAudioClips(): Promise<string> {
-  const clips = await all<AudioClip>("audio");
+  const clips = await trainingClips();
   const rows = await Promise.all(
     clips.map(async (c) => {
       const buf = new Uint8Array(await c.data.arrayBuffer());

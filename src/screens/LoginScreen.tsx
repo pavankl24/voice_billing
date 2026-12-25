@@ -1,8 +1,11 @@
 import { useState } from "react";
 import { EarMark } from "../components/Logo";
-import { Scramble } from "../components/fx";
 import { ProgressButton } from "../components/motion";
+import PrivacySheet, { type LegalPage } from "../components/PrivacySheet";
 import { firebaseReady, useAuth } from "../lib/auth";
+
+/** when the terms were agreed to on this phone (old key style, kept on sign-out) */
+const AGREED = "opeska-agreed";
 
 export default function LoginScreen() {
   const { signInGoogle, sendOtp, verifyOtp, signInDemo } = useAuth();
@@ -11,10 +14,17 @@ export default function LoginScreen() {
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [page, setPage] = useState<LegalPage | null>(null);
+  const [agreed, setAgreed] = useState(() => localStorage.getItem(AGREED) !== null);
+  const [askTick, setAskTick] = useState(false);
 
   /** runs a sign-in step; false when it failed (the error is shown below) */
-  const run = async (f: () => Promise<void>): Promise<boolean> => {
+  const run = async (f: () => Promise<void> | void): Promise<boolean> => {
     setErr("");
+    if (!agreed) {
+      setAskTick(true);
+      return false;
+    }
     setBusy(true);
     try {
       await f();
@@ -31,12 +41,10 @@ export default function LoginScreen() {
     <div className="login">
       <div className="login-hero">
         <div className="login-mark" aria-hidden>
-          <span className="login-ring r1" />
-          <span className="login-ring r2" />
           <EarMark size={92} mono="var(--accent)" />
         </div>
-        <h1 className="wordmark big-word"><Scramble text="Opeska" ms={720} /></h1>
-        <p>Bill by voice, in Kannada · ಮಾತಿನಲ್ಲೇ ಬಿಲ್</p>
+        <h1 className="wordmark big-word">Opeska</h1>
+        <p>Bill by voice, in Kannada</p>
       </div>
       <div className="login-card stack">
         {!firebaseReady && (
@@ -91,9 +99,26 @@ export default function LoginScreen() {
           </>
         )}
 
-        <button className="btn primary block" onClick={signInDemo}>Try the demo · ಡೆಮೊ</button>
+        <button className="btn primary block" onClick={() => void run(signInDemo)}>Try the demo</button>
         {err && <div className="note warn" role="alert">{err}</div>}
+        <label className={`agree ${askTick && !agreed ? "missing" : ""}`}>
+          <input
+            type="checkbox"
+            checked={agreed}
+            onChange={(e) => {
+              setAgreed(e.target.checked);
+              if (e.target.checked) localStorage.setItem(AGREED, new Date().toISOString());
+              else localStorage.removeItem(AGREED);
+            }}
+          />
+          <span>
+            I agree to the <button type="button" className="link-btn" onClick={() => setPage("terms")}>Terms of Use</button> and{" "}
+            <button type="button" className="link-btn" onClick={() => setPage("privacy")}>Privacy Policy</button>
+          </span>
+        </label>
+        {askTick && !agreed && <div className="err-text small" role="alert">Please tick the box to continue.</div>}
       </div>
+      {page && <PrivacySheet page={page} onClose={() => setPage(null)} />}
     </div>
   );
 }

@@ -56,6 +56,7 @@ export function qtyText(l: BillLine, p?: Product): string {
 export interface Feedback {
   kind: "ok" | "warn" | "info";
   text: string;
+  action?: { label: string; run: () => void };
 }
 
 const SMALL = new Set(["chikka", "chikkadu", "ಚಿಕ್ಕ", "ಚಿಕ್ಕದು", "sanna", "ಸಣ್ಣ", "small", "chota", "chhota", "chotta"].flatMap(keyWords));
@@ -98,6 +99,8 @@ export interface ApplyResult {
   priceChange?: { product: Product; variant?: Variant; price: number };
   added: number;
   ended: boolean;
+  /** the total was asked for: say it, the bill stays open */
+  askedTotal?: boolean;
 }
 
 /** Apply voice actions. Items are only accepted while a session is active. */
@@ -110,20 +113,31 @@ export function applyActions(actions: Action[]): ApplyResult {
       case "start":
         if (active) break; // already billing: nothing to announce
         startSession();
-        res.feedback.push({ kind: "info", text: "Billing started · ಬಿಲ್ ಶುರು" });
+        res.feedback.push({ kind: "info", text: "Billing started" });
         break;
       case "end":
         if (s.session.lines.length) {
           setStatus("review");
           res.ended = true;
-        } else res.feedback.push({ kind: "warn", text: "Bill is empty · ಬಿಲ್ ಖಾಲಿ" });
+        } else res.feedback.push({ kind: "warn", text: "Bill is empty" });
+        break;
+      case "total":
+        if (s.session.lines.length) res.askedTotal = true;
+        else res.feedback.push({ kind: "warn", text: "Bill is empty" });
         break;
       case "hold":
         if (active && s.session.lines.length) {
           parkCurrent();
-          res.feedback.push({ kind: "info", text: "Bill on hold · ಹೋಲ್ಡ್" });
+          res.feedback.push({ kind: "info", text: "Bill on hold" });
         }
         break;
+      case "resume": {
+        // the only bill on hold, or the last one put there
+        const last = s.session.parked[s.session.parked.length - 1];
+        if (last) resumeParked(last.id);
+        res.feedback.push(last ? { kind: "info", text: `Opened ${last.label}` } : { kind: "warn", text: "No bill on hold" });
+        break;
+      }
       case "undo":
         if (s.session.lines.length) {
           const last = s.session.lines[s.session.lines.length - 1];
@@ -134,22 +148,21 @@ export function applyActions(actions: Action[]): ApplyResult {
       case "clear":
         setLines([]);
         setBillCustomer(undefined);
-        res.feedback.push({ kind: "info", text: "Bill cleared · ಬಿಲ್ ಖಾಲಿ" });
+        res.feedback.push({ kind: "info", text: "Bill cleared" });
         break;
       case "add":
         if (!active) break;
         addItem(a.item);
         res.added++;
-        if (a.item.needsVariant) {
-          const sizes = a.item.product.variants?.map((v) => v.label).join(" · ");
-          res.feedback.push({ kind: "warn", text: `${a.item.product.kn || a.item.product.name}: which size? ${sizes}` });
-        }
         break;
       case "remove": {
         const line = [...s.session.lines].reverse().find((l) => l.productId === a.product.id);
         if (line) {
           removeLine(line.id);
-          res.feedback.push({ kind: "info", text: `Removed ${a.product.kn}` });
+          const name = a.product.kn || a.product.name;
+          const last = res.feedback[res.feedback.length - 1];
+          if (last?.text.startsWith("Removed ")) last.text += `, ${name}`; // one message names them all
+          else res.feedback.push({ kind: "info", text: `Removed ${name}` });
         }
         break;
       }
@@ -157,7 +170,7 @@ export function applyActions(actions: Action[]): ApplyResult {
         const line = [...s.session.lines].reverse().find((l) => l.productId === a.item.product.id);
         if (line) {
           updateLine(line.id, { qty: a.item.qty, variantId: a.item.variant?.id ?? line.variantId, byAmount: false });
-          res.feedback.push({ kind: "ok", text: `${a.item.product.kn} → ${a.item.qty}` });
+          res.feedback.push({ kind: "ok", text: `${a.item.product.kn || a.item.product.name} is now ${a.item.qty}` });
         } else if (active) {
           addItem(a.item);
           res.added++;
@@ -170,7 +183,7 @@ export function applyActions(actions: Action[]): ApplyResult {
         if (!line || !p) break;
         const item = buildItem(p, a.atoms, line.heard, 1);
         updateLine(line.id, { qty: item.qty, variantId: item.variant?.id ?? line.variantId, byAmount: item.byAmount, check: false });
-        res.feedback.push({ kind: "ok", text: `${p.kn || p.name} → ${qtyText({ ...line, qty: item.qty, byAmount: item.byAmount }, p)}` });
+        res.feedback.push({ kind: "ok", text: `${p.kn || p.name} is now ${qtyText({ ...line, qty: item.qty, byAmount: item.byAmount }, p)}` });
         break;
       }
       case "setPrice":
@@ -247,6 +260,14 @@ export function removeLine(id: string) {
   setLines(getState().session.lines.filter((l) => l.id !== id));
 }
 
+/** Lines that weren't on the bill before this phrase were said aloud. */
+export function markSpoken(before: { has(id: string): boolean }) {
+  setState((s) => ({
+    ...s,
+    session: { ...s.session, lines: s.session.lines.map((l) => (before.has(l.id) || l.spoken ? l : { ...l, spoken: true })) },
+  }));
+}
+
 /** A bill on hold carries its customer's name when it has one. */
 const billLabel = (s: State, n: number) => s.customers.find((c) => c.id === s.session.customerId)?.name ?? `Bill ${n}`;
 
@@ -306,10 +327,10 @@ export function setPrice(productId: string, price: number, variantId?: string) {
   }));
 }
 
-export function addHeard(text: string, result: "added" | "command" | "ignored" | "check" | "waiting") {
+export function addHeard(text: string, result: State["session"]["heard"][number]["result"], missed?: string) {
   setState((s) => ({
     ...s,
-    session: { ...s.session, heard: [{ id: uid(), at: Date.now(), text, result }, ...s.session.heard].slice(0, 12) },
+    session: { ...s.session, heard: [{ id: uid(), at: Date.now(), text, result, ...(missed ? { missed } : {}) }, ...s.session.heard].slice(0, 12) },
   }));
 }
 
@@ -343,7 +364,7 @@ export function saveBill(payments: Payments, customerId?: string): Bill {
 export function billText(bill: Bill, s: State): string {
   const rows = bill.lines.map((l) => {
     const p = findProduct(s, l.productId);
-    return `${p?.kn ?? ""} ${p?.name ?? ""} – ${qtyText(l, p)} – ${money(l.amount)}`;
+    return `${[p?.kn, p?.name].filter(Boolean).join(" ")} – ${qtyText(l, p)} – ${money(l.amount)}`;
   });
   const pay = (["cash", "upi", "credit"] as const)
     .filter((m) => bill.payments[m] > 0)
@@ -360,7 +381,7 @@ export function billText(bill: Bill, s: State): string {
     pay,
     khataLine(bill, s),
     "",
-    "ಧನ್ಯವಾದಗಳು - Thank you",
+    "Thank you",
   ]
     .filter((l) => l !== undefined)
     .join("\n");

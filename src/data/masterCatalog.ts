@@ -32,8 +32,33 @@ const P = (en: string, kn: string, knLatin: string, hi: string, sizes: string, a
   id: slug(en), en, kn, knLatin, hi, aliases: list(aliases), type: "packed", sizes: list(sizes),
 });
 
+/**
+ * Brand and English names as a phone set to Kannada writes them ("ಕೋಲ್ಗೇಟ್", "ಸರ್ಫ್ ಎಕ್ಸೆಲ್"),
+ * by item id. In Latin letters they often sound too different to match ("ಬ್ರಷ್" / "brush").
+ */
+const SPOKEN: Record<string, string> = {
+  rice: "ರೈಸ್", sugar: "ಶುಗರ್", onion: "ಆನಿಯನ್", eggs: "ಎಗ್|ಎಗ್ಸ್", "wheat-flour-atta": "ಆಟಾ",
+  salt: "ಟಾಟಾ ಸಾಲ್ಟ್|ಟಾಟಾ ಉಪ್ಪು|ಸಾಲ್ಟ್",
+  "chilli-powder": "ಮೆಣಸಿನ ಪುಡಿ|menasina pudi|ಮೆಣಸಿನಪುಡಿ|ಮೆಣಸಿನಕಾಯಿ ಪುಡಿ|khara pudi|ಖಾರ ಪುಡಿ|ಚಿಲ್ಲಿ ಪೌಡರ್",
+  "black-pepper": "ಕರಿ ಮೆಣಸಿನ ಪುಡಿ|kari menasina pudi|ಕಾಳು ಮೆಣಸು|kaalu menasu|ಕಾಳು ಮೆಣಸಿನ ಪುಡಿ|pepper powder|ಪೆಪ್ಪರ್",
+  ghee: "ಘೀ|ನಂದಿನಿ ತುಪ್ಪ|nandini tuppa", milk: "ಮಿಲ್ಕ್|ನಂದಿನಿ ಹಾಲು", curd: "ನಂದಿನಿ ಮೊಸರು|ಕರ್ಡ್", butter: "ಬಟರ್|ಅಮುಲ್ ಬೆಣ್ಣೆ|ನಂದಿನಿ ಬೆಣ್ಣೆ",
+  "coconut-oil": "ಪ್ಯಾರಾಶೂಟ್", "sunflower-oil": "ಫ್ರೀಡಂ ಎಣ್ಣೆ|ಸನ್‌ಪ್ಯೂರ್|ಫಾರ್ಚೂನ್ ಎಣ್ಣೆ",
+  "tea-powder": "ರೆಡ್ ಲೇಬಲ್|ಟಾಟಾ ಟೀ|ತಾಜ್ ಮಹಲ್|ಟೀ ಪೌಡರ್", "coffee-powder": "ಕೋಥಾಸ್|ಕಾಫಿ ಪೌಡರ್", "instant-coffee": "ನೆಸ್ಕೆಫೆ|ನೆಸ್ಕಫೆ|ಬ್ರೂ",
+  "cold-drink": "ಪೆಪ್ಸಿ|ಸ್ಪ್ರೈಟ್|ಥಮ್ಸ್ ಅಪ್|ಮಾಜಾ|ಫ್ರೂಟಿ|ಫ್ಯಾಂಟಾ|ಕೋಕ್|ಕೋಕಾ ಕೋಲಾ", "water-bottle": "ಬಿಸ್ಲೇರಿ|ವಾಟರ್ ಬಾಟಲ್",
+  "maggi-noodles": "ನೂಡಲ್ಸ್", "parle-g": "ಪಾರ್ಲೆ|ಪಾರ್ಲೆಜಿ", "marie-biscuit": "ಮೇರಿ ಗೋಲ್ಡ್|ಮೇರಿ", chips: "ಲೇಸ್|ಕುರ್ಕುರೆ|ಬಿಂಗೋ",
+  chocolate: "ಡೈರಿ ಮಿಲ್ಕ್|ಕಿಟ್‌ಕ್ಯಾಟ್|ಕಿಟ್ ಕ್ಯಾಟ್|ಫೈವ್ ಸ್ಟಾರ್|ಮಂಚ್", "tomato-ketchup": "ಕೆಚಪ್|ಟೊಮೆಟೊ ಸಾಸ್|ಕಿಸಾನ್ ಸಾಸ್",
+  "bath-soap": "ಸೋಪ್|ಲಕ್ಸ್|ಲೈಫ್‌ಬಾಯ್|ಲೈಫ್ ಬಾಯ್|ಸಂತೂರ್|ಡೆಟಾಲ್ ಸೋಪ್|ಸಿಂಥಾಲ್|ಹಮಾಮ್|ಮೆಡಿಮಿಕ್ಸ್",
+  "detergent-powder": "ಸರ್ಫ್ ಎಕ್ಸೆಲ್|ಸರ್ಫ್|surf|ಏರಿಯಲ್|ಟೈಡ್|ನಿರ್ಮಾ|ವಾಷಿಂಗ್ ಪೌಡರ್|ರಿನ್ ಪೌಡರ್",
+  "detergent-bar": "rin|rin soap|ರಿನ್|ರಿನ್ ಸೋಪ್|ರಿನ್ ಸೋಪು|ರಿನ್ ಬಾರ್|surf bar|ಸರ್ಫ್ ಬಾರ್",
+  "dishwash-bar": "ವಿಮ್ ಬಾರ್|vim|ವಿಮ್|vim soap|ವಿಮ್ ಸೋಪ್", "dishwash-liquid": "ವಿಮ್ ಲಿಕ್ವಿಡ್",
+  "floor-cleaner": "ಲೈಜಾಲ್|ಫಿನಾಯಿಲ್", "toilet-cleaner": "ಹಾರ್ಪಿಕ್",
+  toothpaste: "ಕೋಲ್ಗೇಟ್|ಕೋಲ್‌ಗೇಟ್|ಕೋಲ್ಗೇಟ್ ಪೇಸ್ಟ್|colgate paste|ಪೆಪ್ಸೋಡೆಂಟ್|ಕ್ಲೋಸ್ ಅಪ್|ಸೆನ್ಸೋಡೈನ್|ಪೇಸ್ಟ್", toothbrush: "ಬ್ರಷ್|ಕೋಲ್ಗೇಟ್ ಬ್ರಷ್",
+  shampoo: "ಕ್ಲಿನಿಕ್ ಪ್ಲಸ್|ಸನ್‌ಸಿಲ್ಕ್|ಸನ್ ಸಿಲ್ಕ್", "sanitary-pads": "ವಿಸ್ಪರ್|ಸ್ಟೇಫ್ರೀ", diapers: "ಪ್ಯಾಂಪರ್ಸ್|ಹಗ್ಗೀಸ್",
+};
+
 /** Every item of one section of the list gets that section as its category. */
-const section = (category: string, items: CatalogItem[]): CatalogItem[] => items.map((c) => ({ ...c, category }));
+const section = (category: string, items: CatalogItem[]): CatalogItem[] =>
+  items.map((c) => ({ ...c, aliases: [...c.aliases, ...list(SPOKEN[c.id])], category }));
 
 export const MASTER_CATALOG: CatalogItem[] = [
   // ── Rice, grains, flours ──
@@ -139,7 +164,7 @@ export const MASTER_CATALOG: CatalogItem[] = [
 
   // ── Oils and ghee ──
   ...section("Oils and ghee", [
-  P("Sunflower Oil", "ಸೂರ್ಯಕಾಂತಿ ಎಣ್ಣೆ", "suryakanti enne", "sunflower tel", "1 l|5 l", "gold winner|freedom|sunpure|sunflower oil|fortune"),
+  P("Sunflower Oil", "ಸೂರ್ಯಕಾಂತಿ ಎಣ್ಣೆ", "suryakanti enne", "sunflower tel", "1 l|5 l", "gold winner|freedom|sunpure|sunflower oil|fortune|sunflower enne|ಸನ್ ಫ್ಲವರ್ ಎಣ್ಣೆ|ಸನ್ ಫ್ಲವರ್ ಆಯಿಲ್|ಗೋಲ್ಡ್ ವಿನ್ನರ್|ಫ್ರೀಡಂ"),
   L("Groundnut Oil", "ಕಡಲೆಕಾಯಿ ಎಣ್ಣೆ", "kadalekayi enne", "moongphali tel", "shenga enne|groundnut oil", "litre"),
   P("Coconut Oil", "ಕೊಬ್ಬರಿ ಎಣ್ಣೆ", "kobbari enne", "nariyal tel", "100 ml|200 ml|500 ml", "parachute|coconut oil|tengina enne"),
   L("Sesame Oil", "ಎಳ್ಳೆಣ್ಣೆ", "ellenne", "til tel", "gingelly|ellu enne|til oil", "litre"),

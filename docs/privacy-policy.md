@@ -1,15 +1,8 @@
-> **Draft — review before publishing; not legal advice.**
-> Fill in every `[bracketed]` item, check each statement against the released app, and host the final
-> version at a public URL (Google Play needs a link to it in the store listing and inside the app).
+# Privacy Policy
 
-# Opeska — Privacy Policy
+Last updated: 25 December 2026
 
-**App:** Opeska (Android package `in.lekka.app`) — Kannada voice billing for kirana shops
-**Developer:** [developer / business name]
-**Contact:** [contact email]
-**Last updated:** [date]
-
-Opeska is a billing and khata (credit) app for shopkeepers. This policy explains what information the
+Opeska is a billing and khata (credit) app for shopkeepers, made by [developer name]. This policy explains what information the
 app handles, where it is kept, and the choices you have. In short: **your shop's data is kept on your
 phone and, if you sign in, backed up to your own private online account that only you can open**. We
 do not show ads, we do not sell data, and the app has no analytics or tracking tools.
@@ -22,10 +15,11 @@ When you use Opeska, the following is saved **on your phone** (in the app's stor
 - your customers' names and phone numbers, as you enter them;
 - khata (credit) balances.
 
-Without sign-in (or with cloud backup turned off) this data never leaves the phone. If you uninstall
+Without sign-in (or with cloud backup turned off) this data is not sent anywhere unless you send it
+yourself, for example a bill to a customer. It is also left out of Android's automatic Google backup. If you uninstall
 the app or clear its data, it is deleted from the phone.
 
-## 1a. Cloud backup (when signed in)
+## 2. Cloud backup (when signed in)
 
 When you sign in, Opeska backs up the data listed above (bills, items and prices, customers' names and
 phone numbers, khata balances) and the shop settings (shop name, UPI ID) to **Google Cloud Firestore**,
@@ -36,10 +30,9 @@ another phone. Your owner PIN, voice recordings, voiceprints and learning data a
   or change it; other Opeska users cannot see it.
 - Data is encrypted in transit (HTTPS) and at rest by Google Cloud.
 - You can turn cloud backup off at any time in Settings → Account → Cloud backup. To delete the backup,
-  [describe how: in-app option / web page / email to [contact email]].
-- Data location: [Firestore region chosen when the project is created, e.g. asia-south1 (Mumbai)].
+  delete your account (section 3).
 
-## 2. Optional sign-in
+## 3. Optional sign-in
 
 You can use Opeska without signing in. If you choose to sign in, sign-in is handled by **Firebase
 Authentication**, a Google service, using either:
@@ -52,12 +45,25 @@ number) to sign you in. Google's handling of this data is described in the
 [Firebase privacy information](https://firebase.google.com/support/privacy) and the
 [Google Privacy Policy](https://policies.google.com/privacy).
 
-To delete your sign-in account, [describe how: in-app option / web page / email to [contact email]].
+To delete your account and its online backup: Settings → Account → **Delete my account and online
+backup**, or follow the steps on the [account deletion page](/delete-account.html). It is deleted at once. We keep only the date
+your free trial began, under a code without your name or number, so a trial can't be used twice.
 
-## 3. Microphone and voice billing
+## 4. Plans and payments
+
+If you buy Opeska Pro or a message pack, **Google Play** takes the payment; we never see your card or
+bank details. Our server (run on Cloudflare) asks Google Play whether the purchase is valid and keeps
+the purchase code, the plan's end date and the number of messages left, under your account.
+
+To keep fake copies of the app out, Firebase App Check may ask Google Play (or, on the website,
+Google reCAPTCHA) whether the app is genuine.
+
+## 5. Microphone and voice billing
 
 Opeska uses the microphone **only for voice billing, and only while the app is open** and you are
-using it.
+using it. While it listens it hears everything said near the phone. Talk that isn't about a bill is
+**dropped at once**: it is not shown, saved or used for learning. You can stop listening at any time with the
+microphone button.
 
 - **Speech recognition on the phone.** Your speech is turned into text by your phone's speech
   recogniser. On Android this is normally Google's speech service, and its handling of audio is
@@ -66,35 +72,36 @@ using it.
   own computer. In that case the audio is sent to that computer, processed in memory and **not
   stored**.
 
-## 4. Optional "Save voice clips" (off by default)
+## 6. Optional "Save voice clips" (off by default)
 
-If you turn on **Save voice clips**, the app keeps your recordings together with the corrected text
-**on your phone**. They stay there until you, the shopkeeper, choose to export them (for example, to
+If you turn on **Save voice clips** (also shown as **Keep my recordings to train Opeska** when you add
+an item), the app keeps short recordings of item names you say and, with the Opeska speech server, of
+items you say while billing, together with their text, **on your phone**. They stay there until you, the shopkeeper, choose to export them (for example, to
 help improve Kannada speech recognition). Nothing is exported automatically. You can turn the
 setting off at any time.
 
-## 5. Optional shopkeeper voice set-up (voiceprint)
+## 7. Optional shopkeeper voice set-up (voiceprint)
 
 If you set up your voice, Opeska creates a **voiceprint**: a set of numbers calculated from the
 shopkeeper's voice. It is **not an audio recording**. It is used so that the app listens to the
 shopkeeper and ignores customers' voices. The voiceprint is stored **only on the shop's own device or
 the shop's own speech server**, and you can delete it at any time.
 
-## 6. Learning data
+## 8. Learning data
 
-To get better at understanding your shop, Opeska keeps the sentences it heard and the corrections you
-made **on your phone**. This learning data is only exported if the shopkeeper chooses to export it.
+To get better at understanding your shop, Opeska keeps the billing sentences it heard and the
+corrections you made **on your phone**. Other talk is not kept. This learning data is only exported if the shopkeeper chooses to export it.
 
-## 7. Camera and barcodes
+## 9. Camera and barcodes
 
 The camera is used **only for scanning barcodes**. When a barcode is scanned, its number may be looked
 up on [Open Food Facts](https://world.openfoodfacts.org) (openfoodfacts.org) to fill in the product
 name. Only the barcode number is sent for this lookup; camera images are not sent. Open Food Facts
 has its own [privacy policy](https://world.openfoodfacts.org/privacy).
 
-## 8. Sending bills to customers
+## 10. Sending bills to customers
 
-You can send a bill to a customer by **SMS or WhatsApp** in two ways:
+You can send a bill to a customer by **SMS or WhatsApp** in three ways:
 
 - **From Opeska (when signed in).** When you press "Send bill", or for customers you have switched on
   "Send every bill by itself", the app sends the customer's phone number, the shop name, the items and
@@ -102,18 +109,28 @@ You can send a bill to a customer by **SMS or WhatsApp** in two ways:
   **WhatsApp Business** (Meta), which deliver the message under their own policies. The server does not
   store the bill or the phone number. It keeps scrambled codes (hashes) of numbers and bills and daily
   counts, to avoid sending a bill twice and to limit misuse.
-- **From your own phone.** Opeska opens your phone's own SMS or WhatsApp app with the bill text ready,
+- **By SMS from your own SIM.** If you allow it, Opeska sends the bill as an SMS from your phone's SIM when you
+  save it. The message goes through your mobile network like any other SMS. You can turn this off in Settings.
+- **From your own phone's apps.** Opeska opens your phone's own SMS or WhatsApp app with the bill text ready,
   and nothing is sent until you send it from that app.
 
 Turn on automatic bills only for customers who have agreed to receive them.
 
-## 9. What we do not do
+## 11. Reporting a problem
+
+If something goes wrong, the app keeps a short technical note of it **on your phone** (the last 20).
+It goes to us only if you choose Settings → **Report a problem** and send it from your own email or
+messaging app. The report has what you typed, the app version, the phone and browser type, and the
+technical notes. You can read all of it before sending. Phone numbers, email addresses and UPI IDs are
+removed from the technical notes.
+
+## 12. What we do not do
 
 - No advertising.
 - No selling or renting of your data.
 - No analytics or tracking tools.
 
-## 10. Permissions the app asks for
+## 13. Permissions the app asks for
 
 | Permission | Why |
 | --- | --- |
@@ -124,22 +141,32 @@ Turn on automatic bills only for customers who have agreed to receive them.
 You can refuse or withdraw the microphone and camera permissions in Android Settings; the rest of the
 app keeps working (you can type bills instead).
 
-## 11. Customers' information
+## 14. Customers' information
 
 Shopkeepers enter their customers' names, phone numbers and khata balances into Opeska. This
 information is kept on the shopkeeper's phone and, if the shopkeeper signs in, in the shopkeeper's
-private cloud backup (see sections 1 and 1a). Shopkeepers are responsible for using
+private cloud backup (see sections 1 and 2). Shopkeepers are responsible for using
 their customers' information fairly and with their customers' knowledge.
 
-## 12. Children
+## 15. Your rights
 
-[Confirm: Opeska is a tool for shopkeepers and is not directed at children.]
+You can see and correct your data in the app, export it, turn off the backup, or delete it all (section 3). You
+can also write to **[contact email]** to ask what we hold about you, to correct or delete it, to take back a
+permission, or to name someone who may act for you. We answer as soon as we can and within 30 days at the
+latest. If we don't settle it, you can complain to the Data Protection Board of India.
 
-## 13. Changes to this policy
+If data is ever exposed by mistake, we will tell the people affected and the Board without delay.
 
-If this policy changes, we will update the "Last updated" date above and publish the new version at
-[privacy policy URL].
+## 16. Children
 
-## 14. Contact
+Opeska is a tool for shopkeepers. It is not meant for children, and we do not knowingly collect
+information from them.
 
-Questions or requests about privacy: **[contact email]**
+## 17. Changes to this policy
+
+If this policy changes, we will update the "Last updated" date above and publish the new version on
+this page.
+
+## 18. Contact
+
+Questions, requests and complaints about privacy: [developer name], **[contact email]**

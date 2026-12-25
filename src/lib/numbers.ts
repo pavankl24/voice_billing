@@ -65,6 +65,14 @@ const HUNDREDS: [string[], number][] = [
   [["saavira", "ಸಾವಿರ", "saavirada", "ಸಾವಿರದ", "thousand", "hazaar", "hajar"], 1000],
 ];
 
+/** "two more" said as one word */
+export const MORE_COUNTS: [string[], number][] = [
+  [["inneradu", "ಇನ್ನೆರಡು", "innerdu", "ಇನ್ನೆರ್ಡು"], 2],
+  [["innmooru", "ಇನ್ಮೂರು", "ಇನ್ನುಮೂರು"], 3],
+  [["innaalku", "ಇನ್ನಾಲ್ಕು"], 4],
+  [["innaidu", "ಇನ್ನೈದು"], 5],
+];
+
 const NUMBER_WORDS = new Map<string, number>();
 const setNum = (k: string, n: number) => {
   if (k && !NUMBER_WORDS.has(k)) NUMBER_WORDS.set(k, n);
@@ -76,6 +84,12 @@ function addWithClipped(w: string, n: number) {
   if (k.length >= 3 && k.endsWith("u")) setNum(k.slice(0, -1), n);
 }
 for (const [ws, n] of [...UNITS, ...TEENS, ...TENS, ...ENGLISH_TENS, ...HUNDREDS]) ws.forEach((w) => addWithClipped(w, n));
+// "ನೂರಾ ಮೂವತ್ತು" (130), "ಎಂಟು ನೂರಾ ಐವತ್ತು" (850), "ನಾನ್ನೂರಾ ತೊಂಬತ್ತು" (490): hundreds end in -aa before a smaller number
+for (const [ws, n] of HUNDREDS) {
+  for (const k of ws.map(key)) if (k.endsWith("ru")) setNum(k.slice(0, -1) + "a", n);
+}
+// "ಇನ್ನೆರಡು" (two more), "ಇನ್ಮೂರು" (three more)…: a number that also says "more" (MORE_COUNTS in parser.ts)
+for (const [ws, n] of MORE_COUNTS) ws.forEach((w) => addWithClipped(w, n));
 
 /** Latin and script forms of a group, as plain transliterated text */
 const forms = (ws: string[]) => [...new Set(ws.map((w) => transliterate(w).toLowerCase()))].filter((w) => /^[a-z]+$/.test(w));
@@ -143,7 +157,7 @@ export const SIZE_UNITS: ReadonlySet<UnitWord> = new Set<UnitWord>(["inch", "mm"
  * All of them still count (unit "packet" / "piece" / "dozen"); the kind picks a variant
  * when an item is sold more than one way (kabab by plate or piece, wire by metre or coil).
  */
-export type CountKind = "plate" | "piece" | "packet" | "box" | "coil" | "bag" | "bunch" | "dozen" | "length";
+export type CountKind = "plate" | "piece" | "packet" | "sachet" | "box" | "coil" | "bag" | "bunch" | "dozen" | "length";
 
 const UNIT_WORDS = new Map<string, UnitWord>();
 for (const [words, u] of [
@@ -152,7 +166,8 @@ for (const [words, u] of [
   [["litre", "liter", "litres", "ltr", "l", "lit", "litar", "leetar", "ಲೀಟರ್", "ಲೀಟರು"], "l"],
   [["ml", "mili", "millilitre", "emel", "ಎಂಎಲ್"], "ml"],
   [["packet", "packets", "pkt", "paket", "pyaket", "paakit", "pack", "ಪ್ಯಾಕೆಟ್", "ಪ್ಯಾಕ್", "cover", "kavar", "kavaru", "ಕವರ್",
-    "pottana", "ಪೊಟ್ಟಣ", "bottle", "baatli", "batli", "ಬಾಟಲ್", "ಬಾಟ್ಲಿ"], "packet"],
+    "pottana", "ಪೊಟ್ಟಣ", "bottle", "baatli", "batli", "ಬಾಟಲ್", "ಬಾಟ್ಲಿ",
+    "sachet", "sachets", "ಸ್ಯಾಶೆ", "ಸ್ಯಾಷೆ", "ಸ್ಯಾಚೆ", "ಸ್ಯಾಚೆಟ್", "ಸ್ಯಾಶೆಟ್", "pouch", "ಪೌಚ್"], "packet"],
   [["piece", "pieces", "pcs", "pc", "pis", "pees", "peesu", "ಪೀಸ್"], "piece"],
   // hotels count dishes and drinks: "ಮೂರು ಪ್ಲೇಟ್ ಇಡ್ಲಿ", "ಎರಡು ಕಪ್ ಕಾಫಿ", "ಒಂದು ಗ್ಲಾಸ್ ಮಜ್ಜಿಗೆ"
   [["plate", "plates", "plet", "pleat", "ಪ್ಲೇಟ್", "ಪ್ಲೇಟು", "ಪ್ಲೇಟ", "ಪ್ಲೆಟ್", "cup", "cups", "kap", "ಕಪ್", "ಕಪ್ಪು", "glass", "glasses", "glaas",
@@ -201,6 +216,7 @@ for (const [words, kind] of [
     "ಗ್ಲಾಸ್", "ಗ್ಲಾಸು", "ಲೋಟ", "lota", "loota", "bowl", "ಬೌಲ್", "battalu", "ಬಟ್ಟಲು"], "plate"],
   [["piece", "pieces", "pcs", "pc", "pis", "pees", "peesu", "ಪೀಸ್"], "piece"],
   [["dozen", "dajan", "darjan", "dazan", "ಡಜನ್", "ಡಜನು"], "dozen"],
+  [["sachet", "sachets", "ಸ್ಯಾಶೆ", "ಸ್ಯಾಷೆ", "ಸ್ಯಾಚೆ", "ಸ್ಯಾಚೆಟ್", "ಸ್ಯಾಶೆಟ್"], "sachet"],
   [["box", "boxes", "ಬಾಕ್ಸ್", "ಬಾಕ್ಸು", "baksu", "dabba", "dabbi", "ಡಬ್ಬ", "ಡಬ್ಬಿ", "ಡಬ್ಬಾ"], "box"],
   [["coil", "coils", "ಕಾಯಿಲ್", "ಕಾಯಿಲು", "ಕಾಯ್ಲ್", "bundle", "ಬಂಡಲ್"], "coil"],
   [["bag", "bags", "ಬ್ಯಾಗ್", "ಬ್ಯಾಗು", "cheela", "ಚೀಲ", "moote", "ಮೂಟೆ"], "bag"],

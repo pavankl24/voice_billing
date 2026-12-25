@@ -115,7 +115,7 @@ describe("commands", () => {
     expect(types("bill shuru maadi")).toEqual(["start"]);
     expect(types("ಬಿಲ್ ಶುರು")).toEqual(["start"]);
     expect(types("bill mugisi")).toEqual(["end"]);
-    expect(types("total heli")).toEqual(["end"]);
+    expect(types("total heli")).toEqual(["total"]); // says it; the bill stays open
   });
   it("start and items in one breath", () => {
     expect(types("bill shuru eradu kg sakkare")).toEqual(["start", "add"]);

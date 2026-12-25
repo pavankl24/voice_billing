@@ -24,6 +24,7 @@ import { labelMeasure } from "../src/lib/measures";
 import { isFullWord, isHalfWord, isNumberWord, unitOf } from "../src/lib/numbers";
 import { LESS, MORE } from "../src/lib/parser";
 import { STARTER_CATALOG } from "../src/lib/catalog";
+import { FRESH_CASES, TALK_CASES } from "../src/ml/evalTalkData";
 import { charIds, hashToken, MAX_TOKENS, tokenize, type Tag } from "../src/ml/features";
 
 // ── random (seeded, so the data set is reproducible) ──
@@ -97,6 +98,9 @@ const anyForms = () => {
   if (r < 0.42) return pick(tradeItems).forms;
   return pick(groups).forms;
 };
+
+/** every word of an item name: an invented word must not be one */
+const KNOWN = new Set([...groups, ...dishes, ...moreDishes].flatMap((g) => g.forms.flatMap(tokenize)));
 
 // numbers as people say them: Kannada (script, Latin, clipped), Hindi, Telugu, digits
 const NUM: Record<number, string[]> = {
@@ -333,7 +337,8 @@ const HOTEL_TALK = [
 // ── sentence building ──
 type PTag = "O" | "I" | "QN" | "QP" | "ON" | "OP" | "RN" | "RP";
 interface Piece { text: string; tag: PTag }
-const P = (text: string, tag: PTag): Piece => ({ text, tag });
+/** The app swaps "ನಿನ್ನೆ" for "yesterday" before the model reads it (plainWords): it sounds like "nine". */
+const P = (text: string, tag: PTag): Piece => ({ text: text.replace(/(^|\s)(ನಿನ್ನೆಯ|ನಿನ್ನೆ|ninneya|ninne)(?=\s|$)/gi, "$1yesterday"), tag });
 const maybe = (p: number, text: string): Piece[] => (text && chance(p) ? [P(text, "O")] : []);
 
 function line(g: ItemGroup, itemFirst: boolean, withAmount = true): Piece[] {
@@ -347,7 +352,7 @@ function line(g: ItemGroup, itemFirst: boolean, withAmount = true): Piece[] {
 }
 
 function addSentence(): Piece[] {
-  const n = pick([1, 1, 1, 2, 2, 3, 4]);
+  const n = pick([1, 1, 1, 2, 2, 3, 4, 5, 6, 7, 8, 9]); // … up to a whole order in one breath
   const style = rnd(); // all quantity-first / all item-first / mixed
   const out: Piece[] = [...maybe(0.25, pick(FILLER))];
   for (let i = 0; i < n; i++) {
@@ -404,7 +409,7 @@ function dishLine(d: Dish, itemFirst: boolean, withAmount = true): Piece[] {
 
 /** "ಎರಡು ಮಸಾಲೆ ದೋಸೆ ಒಂದು ಕಾಫಿ", "two idli vada", "ಹಾಫ್ ಮೀಲ್ಸ್ ಪಾರ್ಸೆಲ್", "ಮೀಲ್ಸ್ ಎರಡು ಕೊಡಪ್ಪ" */
 function hotelSentence(): Piece[] {
-  const n = pick([1, 1, 2, 2, 2, 3, 3, 4]);
+  const n = pick([1, 1, 2, 2, 2, 3, 3, 4, 5, 6, 7]);
   const style = rnd();
   const out: Piece[] = [...maybe(0.15, pick(FILLER))];
   const parcelAt = rnd(); // before, after, or no parcel word
@@ -540,6 +545,199 @@ function talkSentence(): Piece[] {
   return [P(looseAmount("kg"), "O"), P(pick(["kodla", "ಕೊಡ್ಲಾ", "beka", "ಬೇಕಾ", "saaka", "ಸಾಕಾ"]), "O")];
 }
 
+
+// ── how people really talk ──
+// Built by grammar (who / when / where / what + a verb with its endings) and with invented
+// words, so the model learns what talk, an order and a refusal LOOK like, not a list of phrases.
+const ONSET = ["k", "g", "ch", "j", "t", "d", "n", "p", "b", "m", "y", "r", "l", "v", "s", "h", "kr", "pr", "st", "tr", "sh", ""];
+const VOWEL = ["a", "a", "aa", "i", "ii", "u", "uu", "e", "ee", "o", "oo", "ai"];
+const CODA = ["", "", "", "", "n", "r", "l", "m", "k", "t", "s", "d", "nd", "tt", "kk", "ll"];
+const WORD_END = ["a", "u", "i", "e", "alli", "ige", "inda", "annu", "du", "ge", "ya", "na", "aa", "o", ""];
+/** A made-up word that sounds like Kannada or a brand; never a number, unit, command or shop word. */
+function madeUp(ends: string[] = WORD_END): string {
+  for (;;) {
+    let w = "";
+    for (let i = int(1, 3); i > 0; i--) w += pick(ONSET) + pick(VOWEL) + pick(CODA);
+    w += pick(ends);
+    const t = tokenize(w);
+    if (t.length !== 1 || t[0].length < 3 || KNOWN.has(t[0]) || isNumberWord(t[0]) || unitOf(t[0]) || removeLike(t[0])) continue;
+    return w;
+  }
+}
+const removeLike = (k: string) => /^(t[ea]g|bed|byad|kansal|kyansal|rimuv|remov|dilit|delet)/.test(k);
+
+const WHO = [
+  "ನಾನು", "naanu", "ನೀನು", "neenu", "ಅವನು", "avnu", "ಅವ್ಳು", "avlu", "ಅವರು", "avru", "ನಾವು", "naavu", "ಅಪ್ಪ", "ಅಮ್ಮ", "ಅಣ್ಣ", "ತಮ್ಮ", "tamma", "ಅಕ್ಕ", "ತಂಗಿ", "tangi",
+  "ಮಗ", "maga", "ಹೆಂಡ್ತಿ", "hendti", "ಮಾವ", "ಅತ್ತೆ", "ರಮೇಶ", "ramesh", "ಸುರೇಶ್", "ಮಂಜು", "manju", "ಡ್ರೈವರ್", "driver", "ಟೀಚರ್", "ಪಕ್ಕದ್ ಮನೆಯವ್ರು", "owner", "ಓನರ್",
+  "ಹುಡುಗ್ರು", "hudugru", "ಸ್ನೇಹಿತ", "friend", "ಯಾರೋ", "yaaro", "ಮಕ್ಕಳು", "makkalu", "ಪೊಲೀಸ್", "ಎಲ್ಲರೂ", "ellaru", "ಯಜಮಾನ್ರು", "ಸಾಹೇಬ್ರು",
+];
+const WHEN = [
+  "ಇವತ್ತು", "ivattu", "ನಿನ್ನೆ", "ninne", "ನಾಳೆ", "naale", "ಬೆಳಿಗ್ಗೆ", "beligge", "ಸಂಜೆ", "sanje", "ರಾತ್ರಿ", "raatri", "ಈಗ", "eega", "ಆಮೇಲೆ", "aamele", "ಮೊನ್ನೆ", "monne",
+  "ಭಾನುವಾರ", "bhaanuvaara", "ಹೋದ ವಾರ", "ಮುಂದಿನ ವಾರ", "ಆಗ್ಲೇ", "aagle", "ಮಧ್ಯಾಹ್ನ", "madhyaahna", "ಹಬ್ಬಕ್ಕೆ", "habbakke", "today", "tomorrow", "ಯಾವಾಗ", "yaavaaga", "ದಿನಾ", "dina",
+];
+const WHERE = [
+  "ಮನೆಗೆ", "manege", "ಮನೇಲಿ", "maneli", "ಊರಿಗೆ", "oorige", "ಊರಲ್ಲಿ", "ಬೆಂಗಳೂರಿಗೆ", "bengalurige", "ಮೈಸೂರಲ್ಲಿ", "ಆಸ್ಪತ್ರೆಗೆ", "aaspatrege", "ಸ್ಕೂಲಿಗೆ", "schoolge", "ಆಫೀಸಲ್ಲಿ", "officealli",
+  "ದೇವಸ್ಥಾನಕ್ಕೆ", "devasthaanakke", "ರೋಡಲ್ಲಿ", "roadalli", "ಸಂತೆಗೆ", "santege", "ಬ್ಯಾಂಕಿಗೆ", "bankge", "ಎಲ್ಲಿ", "elli", "ಅಲ್ಲಿ", "alli", "ಇಲ್ಲಿ", "illi", "ಹೊರಗೆ", "horage", "ಒಳಗೆ", "ಹೊಲಕ್ಕೆ",
+];
+const WHAT = [
+  "ಫೋನ್", "phone", "ಗಾಡಿ", "gaadi", "ಬೈಕ್", "bike", "ದುಡ್ಡು", "duddu", "ಕೆಲಸ", "kelsa", "ಊಟ", "oota", "ಸಿನಿಮಾ", "cinema", "ಮ್ಯಾಚ್", "match", "ಬಟ್ಟೆ", "batte", "ಕರೆಂಟ್", "current", "ನೀರು", "neeru",
+  "ಮಳೆ", "male", "ಮದ್ವೆ", "madve", "ಹಬ್ಬ", "habba", "ಸಾಲ", "saala", "ಬಾಡಿಗೆ", "baadige", "ಲೆಕ್ಕ", "lekka", "ಪೇಪರ್", "paper", "ಚಪ್ಪಲಿ", "chappali", "ಕೀ", "key", "ಟಿವಿ", "tv", "ಓಟು", "votu", "ಜ್ವರ", "jvara",
+  "ಪರೀಕ್ಷೆ", "parikshe", "ಮಾತು", "ಸುದ್ದಿ", "suddi", "ಜಾಗ", "ಚೇರು", "ಕುರ್ಚಿ", "ಫ್ಯಾನ್", "fan", "ಅಂಗಡಿ", "angadi", "ಲೈಟ್", "light", "ಹಸು", "ನಾಯಿ", "naayi",
+];
+const ASK = ["ಏನ್", "en", "ಏನು", "enu", "ಯಾಕೆ", "yaake", "ಹೆಂಗೆ", "henge", "ಹೇಗೆ", "hege", "ಎಷ್ಟು", "eshtu", "ಯಾರು", "yaaru", "ಯಾವ್ದು", "yaavdu", "ಎಷ್ಟೊತ್ತಿಗೆ", "what", "ಯಾವ"];
+/** verb roots (short, past) and how they end, as spoken: "ಹೋಗ್+ತೀನಿ", "ಹೋಗಿದ್+ದೆ" */
+const NOW_ROOT = ["hog", "bar", "maad", "nod", "hel", "kel", "kod", "tar", "tinn", "kudi", "kal", "bid", "kooth", "nid", "odd", "nil", "aad", "kar", "kat", "tol", "od", "hud", "sig"];
+const NOW_END = ["tini", "tiya", "taane", "taale", "taare", "tivi", "tidini", "tidaane", "tidaare", "tide", "tira", "bekittu", "beku", "akke", "ona", "bahudu", "lla", "alva", "tiddare", "bekante", "taaranthe", "tidya"];
+const PAST_ROOT = ["hog", "band", "maad", "nod", "hel", "kel", "kot", "tand", "tind", "kud", "kali", "bit", "koot", "nidde maad", "od", "nint", "aad", "kar", "kat", "tog", "sikk", "aag", "mar"];
+const PAST_END = ["idde", "idda", "idlu", "idru", "ide", "iddare", "idaane", "idini", "idvi", "ittu", "idya", "ilva", "illa", "idranthe", "idnalla", "aytu", "bittaa", "oytu", "ire"];
+const KN_VERB = [
+  "ಹೋಗ್ತೀನಿ", "ಹೋಗಿದ್ದೆ", "ಹೋದ", "ಹೋಗ್ಬೇಕು", "ಬಂದಿದ್ದ", "ಬರ್ತಾನೆ", "ಬರ್ತಿದೆ", "ಬಂದ್ರು", "ಬರಲ್ಲ", "ಮಾಡ್ತಿದ್ದೆ", "ಮಾಡಿದ್ಯಾ", "ಮಾಡಿದ", "ಮಾಡಲ್ಲ", "ಮಾಡ್ಬೇಕು", "ನೋಡಿದೆ", "ನೋಡಿದ್ರಾ", "ನೋಡ್ತೀನಿ",
+  "ಹೇಳಿದ್ದ", "ಹೇಳ್ತಾನೆ", "ಹೇಳ್ಬಿಟ್ಟ", "ಕೇಳಿದೆ", "ಕೇಳ್ತಿದ್ದ", "ಕೊಟ್ಟೆ", "ಕೊಟ್ಟಿಲ್ಲ", "ಕೊಡ್ಬೇಕಿತ್ತು", "ತಂದಿದ್ದೆ", "ತರ್ತೀನಿ", "ಸಿಕ್ಕಿಲ್ಲ", "ಸಿಗುತ್ತೆ", "ಆಗಿದೆ", "ಆಗಲ್ಲ", "ಆಯ್ತು", "ಆಯ್ತಾ", "ಆಗೋಯ್ತು", "ಇದೆ", "ಇತ್ತು",
+  "ಇಲ್ಲ", "ಇದ್ದೀನಿ", "ಇದ್ದಾರೆ", "ಇರ್ತೀಯಾ", "ಮಲ್ಗಿದ್ದ", "ಮರ್ತೋದೆ", "ಬಿಟ್ಟೋದ", "ಕಳ್ಕೊಂಡೆ", "ಮಾತಾಡ್ತಿದ್ದೆ", "ಸತ್ತೋದ", "ಗೆದ್ರು", "ಸೋತ್ರು", "ಓದ್ತಿದ್ದಾನೆ", "ತಗೊಂಡೆ", "ತಗೊಂಡಿದ್ದ", "ಬೇಕಿತ್ತು", "ಗೊತ್ತಿಲ್ಲ", "ಗೊತ್ತಾ",
+];
+const verb = () => { const r = rnd(); return r < 0.5 ? pick(KN_VERB) : r < 0.75 ? pick(PAST_ROOT) + pick(PAST_END) : pick(NOW_ROOT) + pick(NOW_END); };
+const TAIL = ["", "", "", "ಕಣೋ", "kano", "ಕಣಮ್ಮ", "ಅಲ್ವಾ", "alva", "ಗುರು", "guru", "ಮಾರಾಯ", "maaraaya", "ಅಂತೆ", "ante", "ಅಂತ", "ಅಂದ", "ನೋಡು", "bro", "ಬಿಡು", "bidu", "ಪಾಪ", "ಅಷ್ಟೇ", "ಸರಿ", "ರೀ",
+  ...["ೋ", "ೇ", "ಪ್ಪ", "ಣ್ಣ", "ಯ್ಯ", "್ರೀ", "್ರೋ"].map((e) => "ಕಣ" + e), "kanappa", "kanayya", "kanri", "ಅಲ್ವೇನೋ", "ಅಯ್ಯಾ"];
+/** things counted in talk that no shop sells */
+const COUNTED = ["ನಿಮಿಷ", "nimisha", "ಗಂಟೆ", "gante", "ಗಂಟೆಗೆ", "gantege", "ದಿನ", "dina", "ವಾರ", "vaara", "ತಿಂಗಳು", "tingalu", "ವರ್ಷ", "varsha", "ಜನ", "jana", "ಸಲ", "sala", "ಕಿಲೋಮೀಟರ್", "ಮಾರ್ಕ್ಸ್", "marks", "ಮಕ್ಕಳು",
+  "ಟಿಕೆಟ್", "ticket", "ರನ್", "run", "ಎಕರೆ", "ekare", "ಮನೆ", "ಫೋಟೋ", "ಮೆಸೇಜ್", "message", "ನೇ ಕ್ಲಾಸ್", "ಮಹಡಿ", "ಓವರ್", "minutes", "days", "ಸೀಟು", "ಬಸ್ಸು", "ಮಾತು", "ಲಕ್ಷ", "laksha"];
+
+/** One clause of talk; no billing in it. */
+function chat(): string {
+  const r = rnd();
+  const opt = (p: number, a: readonly string[]) => (chance(p) ? pick(a) + " " : "");
+  if (r < 0.34) return `${opt(0.45, WHEN)}${opt(0.55, WHO)}${opt(0.4, WHERE)}${opt(0.35, WHAT)}${verb()} ${pick(TAIL)}`.trim();
+  if (r < 0.46) return `${opt(0.4, WHO)}${opt(0.4, WHEN)}${pick(ASK)} ${opt(0.3, WHAT)}${verb()} ${pick(TAIL)}`.trim();
+  if (r < 0.6) return `${opt(0.35, WHEN)}${opt(0.3, WHO)}${num(pick([1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 20, 25, 50]))} ${chance(0.85) ? pick(COUNTED) : madeUp()} ${chance(0.75) ? verb() : ""} ${pick(TAIL)}`.trim();
+  // money in talk: "ಐನೂರು ಕೊಟ್ಟಿದ್ದ", "ಸಾವಿರ ರೂಪಾಯಿ ಆಯ್ತು"
+  if (r < 0.67) return `${opt(0.4, WHO)}${opt(0.3, WHAT)}${chance(0.3) ? pick(["ಸಾವಿರ", "saavira", "1000", "ಲಕ್ಷ"]) : num(pick([50, 100, 150, 200, 500]))} ${chance(0.6) ? pick(RUPEE) + " " : ""}${pick(["ಕೊಟ್ಟಿದ್ದ", "kottidda", "ಕೊಟ್ಟೆ", "ಆಯ್ತು", "aaytu", "ತಗೊಂಡ", "tagonda", "ಕೇಳ್ತಾನೆ", "ಖರ್ಚಾಯ್ತು", "kharchaaytu", "ಫೈನ್ ಹಾಕಿದ", "ಬಾಡಿಗೆ", "ಸಾಲ ಇದೆ", verb()])}`;
+  // invented words with ordinary ones around them
+  if (r < 0.85) return Array.from({ length: int(1, 4) }, () => (chance(0.6) ? madeUp() : pick([...WHO, ...WHEN, ...WHERE, ...WHAT]))).concat(chance(0.6) ? [verb()] : []).join(" ");
+  return pick(chance(0.3) ? HOTEL_TALK : TALK);
+}
+
+// ── taking off: a root + how it ends, never one fixed list ──
+const DO = ["ಮಾಡು", "maadu", "ಮಾಡಿ", "maadi", "ಮಾಡೋ", "maado", "ಮಾಡಪ್ಪ", "maadappa", "ಮಾಡ್ರಿ", "maadri", "ಮಾಡ್ಬಿಡು", "maadbidu", "ಮಾಡ್ಬಿಡಿ", "ಮಾಡಮ್ಮ", "ಮಾಡಣ್ಣ", "ಮಾಡಿಬಿಡಿ", "ಮಾಡ್ಬಿಡೋ", "maadibidi", "ಮಾಡ್ಕೊಡು", "karo", "please", "", ""];
+const OFF_ROOT = ["ತೆಗೆದು", "ತೆಗ್ದು", "ತೆಗೆದ್", "ತೆಗಿ", "ತಗ್ದು", "tegedu", "tegdu", "teged", "tegi"];
+const OFF_AUX = ["ಬಿಡು", "ಬಿಡಿ", "ಬಿಡೋ", "ಬಿಡಪ್ಪ", "ಬಿಡಮ್ಮ", "ಬಿಡ್ರಿ", "ಹಾಕು", "ಹಾಕಿ", "ಹಾಕೋ", "ಹಾಕಪ್ಪ", "ಹಾಕ್ರಿ"];
+const OFF_AUX_LATIN = ["bidu", "bidi", "bido", "bidappa", "bidri", "haaku", "haaki", "haako", "haakri"];
+const OFF_BARE = ["ತೆಗಿ", "tegi", "ತೆಗೀ", "ತೆಗಿಯೊ", "tegiyo", "ತೆಗಿಯಪ್ಪ", "tegiyappa", "ತೆಗೀರಿ", "tegiri", "ತೆಗೆಯಿರಿ", "tegeyiri", "ತೆಗೆ", "tege", "ತೆಗಿಯಮ್ಮ", "ತೆಗಿಯಣ್ಣ", "ತೆಗೀಬೇಕು", "tegibeku", "ತಗಿ"];
+const LOAN = ["remove", "ರಿಮೂವ್", "ರಿಮೂವು", "ರೆಮೂವ್", "delete", "ಡಿಲೀಟ್", "ಡಿಲೇಟ್", "cancel", "ಕ್ಯಾನ್ಸಲ್", "ಕ್ಯಾನ್ಸೆಲ್", "ಕ್ಯಾನ್ಸಲ್", "ಮೈನಸ್", "minus"];
+const NO_ROOT = ["ಬೇಡ", "beda", "ಬ್ಯಾಡ", "byaada", "ಬೇಡ"];
+const NO_END = ["", "", "", "ಪ್ಪ", "ಮ್ಮ", "ಣ್ಣ", "ವಂತೆ", "ಂತೆ", " ಅಂತೆ", " ಅಂದ್ರು", " ಬಿಡು", " ಕಣೋ", " ಅಂತ"];
+const NO_END_LATIN = ["", "", "ppa", "mma", "nna", "vante", " ante", " andru", " bidu", " kano"];
+const NO_SHORT = ["ಬೇಡ್ರಿ", "bedri", "ಬ್ಯಾಡ್ರಿ", "byaadri", "ಬೇಡ್ವಂತೆ", "bedvante", "ಬೇಡ್ವಾ", "ಬೇಡ್ರಪ್ಪ", "ಬೇಕಿಲ್ಲ", "bekilla", "ಬೇಕಾಗಿಲ್ಲ", "ಒಲ್ಲೆ", "nako", "hatao", "ಸಾಕು ಬೇಡ", "ವಾಪಸ್ ತೆಗಿ", "vaapas tegi", "ವಾಪಸ್ ಇಡು", "vaapas idu"];
+/** Words that take an item off ("ತೆಗ್ದು+ಹಾಕು", "ರಿಮೂವ್ ಮಾಡೋ", "ಬೇಡ+ಪ್ಪ"). strong: never only "don't want" */
+function removeWords(strong = false): string {
+  const r = rnd();
+  if (r < 0.2) return pick(OFF_BARE);
+  if (r < 0.42) {
+    const root = pick(OFF_ROOT);
+    const latin = /^[a-z]/.test(root);
+    return root + pick(["", "", " "]) + pick(latin ? OFF_AUX_LATIN : OFF_AUX);
+  }
+  if (r < 0.7 || strong) return `${pick(LOAN)} ${pick(DO)}`.trim();
+  if (r < 0.88) { const root = pick(NO_ROOT); return root + (/^[a-z]/.test(root) ? pick(NO_END_LATIN) : pick(NO_END)); }
+  if (r < 0.95) return pick(NO_SHORT);
+  return pick(REMOVE);
+}
+const THAT = ["ಅದು", "adu", "ಅದನ್ನ", "adanna", "ಅದನ್ನು", "ಇದು", "idu", "ಇದನ್ನ", "ಆ", "ಈಗ", "eega", "ಅದ್ರಲ್ಲಿ", "adralli", "ಅದರಲ್ಲಿ", "ಅದೇ", "that", "ಈಗ ಅದು", "ಅಣ್ಣ", "ಸರಿ", "please", "ಲಾಸ್ಟ್", "ಕೊನೇದು", "ಅದಲ್ಲ", "ಅಯ್ಯೋ"];
+/** the whole bill, or all of one item */
+const ALL_OF_IT = ["ಎಲ್ಲ", "ella", "ಎಲ್ಲಾ", "ellaa", "ಅದೆಲ್ಲಾ", "adella", "ಇದೆಲ್ಲ", "idella", "ಎಲ್ಲವನ್ನೂ", "ellavannu", "ಎಲ್ಲಾದನ್ನೂ", "all", "all items", "full", "ಪೂರ್ತಿ", "poorti", "ಪೂರಾ", "whole bill", "ಫುಲ್ ಬಿಲ್", "ಎಲ್ಲಾ ಐಟಂ", "ella item", "everything"];
+/** what "ತೆಗಿ" / "cancel" is about when it is talk: "ಬಾಗಿಲು ತೆಗಿ", "ಟ್ರೇನ್ ಕ್ಯಾನ್ಸಲ್" */
+const OTHER_THING = ["ಬಾಗಿಲು", "baagilu", "ಕಿಟಕಿ", "kitaki", "ಗಾಡಿ", "gaadi", "ಫೋಟೋ", "photo", "ಶರ್ಟ್", "shirt", "ಚಪ್ಪಲಿ", "ಕಸ", "kasa", "ಫೋನ್", "phone", "ಶಟರ್", "shutter", "ಕಾಲು", "ಕೈ", "ಟ್ರೇನ್", "train", "ಮೀಟಿಂಗ್", "meeting", "ಮದ್ವೆ", "ಪ್ರೋಗ್ರಾಂ", "ಬುಕಿಂಗ್", "booking", "ರಜೆ", "raje", "ಸೀಟು", "ಆರ್ಡರ್ ಫೋನ್", "ಬೀಗ", "beega", "ಮೂಟೆ ಅಲ್ಲಿಂದ", "ಲೈಟ್", "ಟಿವಿ"];
+const TAKEN = ["ತೆಗೆದ", "tegeda", "ತೆಗೆದಿದ್ದ", "ತೆಗೆದಿದಾರೆ", "ತೆಗೀತಾನೆ", "tegitaane", "ತೆಗೀತಿದ್ದ", "ತೆಗ್ದಿದ್ದೆ", "ಕ್ಯಾನ್ಸಲ್ ಆಯ್ತು", "cancel aaytu", "ಕ್ಯಾನ್ಸಲ್ ಆಗಿದೆ", "cancel aagide", "ಕ್ಯಾನ್ಸಲ್ ಮಾಡಿದ", "cancel maadida", "ಡಿಲೀಟ್ ಆಯ್ತು", "ಬೇಡ ಅಂದೆ", "beda ande", "ಬೇಡ ಅಂದಿದ್ದ", "ಬೇಡ ಅಂತಾನೆ", "ತೆಗೆದ್ಬಿಟ್ಟ"];
+
+function takeOffSentence(): Piece[] {
+  const r = rnd();
+  const forms = anyForms();
+  const g = pick(groups);
+  const lead = maybe(0.3, pick(THAT));
+  // the item named
+  if (r < 0.3) return [...lead, P(pick(forms) + (chance(0.12) ? pick(["na", "nna", "nu"]) : ""), "I"), P(removeWords(), "RP"), ...maybe(0.15, pick(FILLER))];
+  if (r < 0.36) return [P(removeWords(true), "RN"), P(pick(forms), "I")];
+  // some of it: "ಅಕ್ಕಿ ಎರಡು ಕೆಜಿ ತೆಗಿ", "ಎರಡು ಕೆಜಿ ಅಕ್ಕಿ ಕ್ಯಾನ್ಸಲ್"
+  if (r < 0.48) return [...lead, P(pick(g.forms) + (chance(0.15) ? pick(["alli", "li", "dralli"]) : ""), "I"), P(amountFor(g), "OP"), P(removeWords(), "RP")];
+  if (r < 0.54) return [...lead, P(amountFor(g), "ON"), P(pick(g.forms), "I"), P(removeWords(), "RP")];
+  // no item named: the last one. "ಎರಡು ತೆಗಿ", "ಈಗ ಒಂದು ಕೆಜಿ ರಿಮೂವ್ ಮಾಡೋ", "ಅದು ತೆಗಿ"
+  if (r < 0.76) return [...maybe(0.45, pick(THAT)), P(chance(0.5) ? num(pick([1, 1, 2, 2, 2, 3, 4, 5])) : amountFor(g), "OP"), P(removeWords(), "RP"), ...maybe(0.1, pick(FILLER))];
+  if (r < 0.83) return [P(pick(THAT), "O"), P(removeWords(true), "RP"), ...maybe(0.1, pick(FILLER))];
+  // everything: "ಅದೆಲ್ಲಾ …", or everything of one item
+  if (r < 0.9) return chance(0.75) ? [...maybe(0.2, pick(FILLER)), P(pick(ALL_OF_IT), "O"), P(removeWords(), "RP")] : [P(pick(forms), "I"), P(pick(ALL_OF_IT), "O"), P(removeWords(), "RP")];
+  // refuse one, take another
+  return [P(pick(forms), "I"), P(removeWords(), "RP"), ...maybe(0.4, pick(JOIN)), ...line(pick(groups), chance(0.4))];
+}
+/** "ಬಾಗಿಲು ತೆಗಿ", "ಟ್ರೇನ್ ಕ್ಯಾನ್ಸಲ್ ಆಯ್ತು", "ಎರಡು ಫೋಟೋ ತೆಗೆದ": nothing to do with the bill */
+function takeOffTalk(): Piece[] {
+  const thing = chance(0.8) ? pick(OTHER_THING) : madeUp();
+  // taken from one place to another: "ಚೇರು ತೆಗೆದು ಒಳಗೆ ಇಟ್ಟೆ"
+  if (chance(0.25)) return [...maybe(0.3, pick([...WHO, ...WHEN])), P(thing + (chance(0.3) ? pick(["ella", " ellaa", "na", "annu"]) : ""), "O"), P(pick(["ತೆಗೆದು", "tegedu", "ತೆಗ್ದು", "tegdu"]), "O"), P(pick([...WHERE, "ಆ ಕಡೆ", "aa kade", "ಪಕ್ಕಕ್ಕೆ", "ಮೇಲೆ", "ಕೆಳಗೆ", "side ge"]), "O"), P(pick(["ಇಡು", "idu", "ಇಟ್ಟೆ", "itte", "ಇಟ್ಟಿದ್ದೆ", "ಇಟ್ಟಿದೀನಿ", "ಹಾಕು", "haaku", "ಹಾಕಿದೆ", "ಇಡಿ", "ಹಾಕಿದ್ವಿ", verb()]), "O"), ...maybe(0.2, pick(TAIL))];
+  return [...maybe(0.35, pick([...WHO, ...WHEN])), ...maybe(0.2, num(pick([1, 2, 3]))), P(thing, "O"), P(chance(0.45) ? removeWords(true) : pick(TAKEN), "O"), ...maybe(0.3, pick(TAIL))];
+}
+/** An item and an amount in a story: "ನಿನ್ನೆ ಎರಡು ಕೆಜಿ ಅಕ್ಕಿ ತಗೊಂಡಿದ್ದೆ" */
+const STORY_END = ["ತಗೊಂಡಿದ್ದೆ", "tagondidde", "ತಗೊಂಡೆ", "ತಂದಿದ್ದೆ", "tandidde", "ತಂದಿದ್ದ", "ತಿಂದ", "tinda", "ಕೊಟ್ಟಿದ್ದೆ", "kottidde", "ಕೊಟ್ಟಿದ್ರು", "ಇತ್ತು", "ittu", "ಖಾಲಿ ಆಯ್ತು", "khaali aaytu", "ಮಾರಿದೆ", "maaride", "ಬಂದಿತ್ತು", "ಕಳ್ಸಿದ್ರು", "ಹೋಯ್ತು", "ಸಿಕ್ತು", "ಬಿದ್ದೋಯ್ತು", "ಹಾಳಾಯ್ತು", "bought"];
+function storySentence(): Piece[] {
+  const g = pick(groups);
+  const order = chance(0.5) ? [amountFor(g), pick(g.forms)] : [pick(g.forms), amountFor(g)];
+  return [P(chance(0.75) ? pick(["ನಿನ್ನೆ", "ninne", "ಮೊನ್ನೆ", "monne", "ಹೋದ ವಾರ", "hoda vaara", "ಹೋದ್ ಸಲ", "ಅವತ್ತು", "ಬೆಳಿಗ್ಗೆ", "last week"]) : pick(WHO), "O"), ...maybe(0.3, pick(WHO)), ...order.map((x) => P(x, "O")), P(pick(STORY_END), "O"), ...maybe(0.25, pick(TAIL))];
+}
+
+// describing words between the amount and the item: "ಎರಡು ಕೆಜಿ ಚೆನ್ನಾಗಿರೋ ಅಕ್ಕಿ". ("ಒಳ್ಳೆ" is swapped for "ಅಣ್ಣ" by the app.)
+const DESCRIBE = ["ಅಣ್ಣ", "ಚೆನ್ನಾಗಿರೋ", "chennagiro", "ಚೆನ್ನಾಗಿರುವ", "ಫ್ರೆಶ್", "fresh", "ಹೊಸ", "hosa", "ಹಳೆ", "hale", "ಕ್ಲೀನ್", "clean", "clean agiro", "ದಪ್ಪ", "dappa", "ಸಣ್ಣ", "sanna", "ದೊಡ್ಡ", "dodda", "ಬೆಸ್ಟ್", "best", "ನಂಬರ್ ಒನ್", "ಲೋಕಲ್", "local", "ಅಗ್ಗದ", "aggada", "ಕಡಿಮೆ ರೇಟಿಂದು", "good", "quality", "ಕ್ವಾಲಿಟಿ", "ಶುದ್ಧ", "shuddha", "ಒಣಗಿರೋ", "ಬಿಳಿ", "bili", "ಆ", "ಈ", "ಅದೇ", "ನಮ್ಮ"];
+function describedSentence(): Piece[] {
+  const out: Piece[] = [...maybe(0.15, pick(FILLER))];
+  for (let i = pick([1, 1, 2]); i > 0; i--) {
+    const g = pick(groups);
+    out.push(P(amountFor(g), "QN"), P(chance(0.85) ? pick(DESCRIBE) : madeUp(["o", "a", "iro", "ada"]), "O"), P(pick(g.forms), "I"), ...maybe(0.35, pick(GIVE)));
+  }
+  return out;
+}
+/** An item no shop list has, said like an order (a unit makes it one): the model must still see an item. */
+function newItemSentence(): Piece[] {
+  const name = () => Array.from({ length: pick([1, 1, 2]) }, () => madeUp(["", "", "a", "u", "i", "e", "o"])).join(" ");
+  const amt = () => (chance(0.5) ? looseAmount("kg") : `${num(pick([1, 2, 3, 4, 5]))} ${pick([...PACKET, "piece", "ಪೀಸ್", "box", "ಬಾಕ್ಸ್"])}`);
+  const one = (): Piece[] => (chance(0.75) ? [P(amt(), "QN"), P(name(), "I")] : [P(name(), "I"), P(amt(), "QP")]);
+  const known = (): Piece[] => line(pick(groups), false);
+  const r = rnd();
+  return [...(r < 0.4 ? one() : r < 0.7 ? [...known(), ...one()] : [...one(), ...known()]), ...maybe(0.4, pick(GIVE))].filter((p) => p.text);
+}
+/** Commands and the total: billing, but no item (the rules act on them). */
+const COMMANDS = [
+  "bill mugisi", "ಬಿಲ್ ಮುಗಿಸಿ", "ಬಿಲ್ ಮುಗಿಸು", "ಬಿಲ್ ಶುರು", "bill shuru", "ಹೊಸ ಬಿಲ್", "hold", "ಹೋಲ್ಡ್ ಮಾಡಿ", "bill cancel", "ಬಿಲ್ ಕ್ಯಾನ್ಸಲ್", "cancel", "ಕ್ಯಾನ್ಸಲ್", "undo", "done", "ಡನ್", "ಮುಗೀತು",
+  "total", "ಟೋಟಲ್", "ಟೋಟಲ್ ಹೇಳಿ", "total heli", "ಒಟ್ಟು ಹೇಳಿ", "ottu eshtu", "ಒಟ್ಟು ಎಷ್ಟು", "ಟೋಟಲ್ ಮಾಡಿ", "total maadi", "eshtaaytu", "ಎಷ್ಟಾಯಿತು", "bill eshtu", "ಬಿಲ್ ಎಷ್ಟು", "amount heli", "ಅಮೌಂಟ್ ಹೇಳಿ", "ಟೋಟಲ್ ಬಿಲ್", "how much total", "ಹಳೇ ಬಿಲ್ ತೆಗೆಯಿರಿ",
+];
+const commandSentence = (): Piece[] => [...maybe(0.25, pick(FILLER)), P(pick(COMMANDS), "O"), ...maybe(0.2, pick(FILLER))];
+
+/** Any one order, as it is said after or before talk. */
+function someOrder(): Piece[] {
+  const r = rnd();
+  if (r < 0.62) return [...line(pick(groups), chance(0.25)), ...(chance(0.35) ? line(pick(groups), false) : [])];
+  if (r < 0.74) return [...dishLine(pick(dishes), chance(0.2)), ...(chance(0.4) ? dishLine(pick(dishes), false) : [])];
+  if (r < 0.82) return tradeLine(pick(tradeItems), rnd());
+  if (r < 0.92) return [P(pick(anyForms()), "I"), P(removeWords(), "RP")];
+  return describedSentence();
+}
+/** Talk and an order in one breath: "ನಿನ್ನೆ ಎಲ್ಲಿಗೆ ಹೋಗಿದ್ದೆ … ಎರಡು ಕೆಜಿ ಸಕ್ಕರೆ … ಆಮೇಲೆ ಸಿಗ್ತೀನಿ" */
+function mixedSentence(): Piece[] {
+  const talk = (n: number) => Array.from({ length: n }, () => (chance(0.12) ? itemInTalk() : chance(0.06) ? takeOffTalk() : [P(chat(), "O")])).flat();
+  const r = rnd();
+  const before = r < 0.65 ? pick([1, 1, 1, 2, 2, 3]) : r < 0.85 ? 0 : 1;
+  const after = r < 0.65 ? 0 : pick([1, 1, 2]);
+  const orders = chance(0.25) ? Array.from({ length: int(2, 4) }, () => someOrder()).flat() : someOrder();
+  return [...talk(before), ...maybe(0.15, pick(FILLER)), ...orders, ...(chance(0.12) ? [...talk(1), ...someOrder()] : []), ...talk(after)];
+}
+/** "ಅಕ್ಕಿ ಚೆನ್ನಾಗಿತ್ತು" inside a longer sentence: the item is only talked about */
+function itemInTalk(): Piece[] {
+  const [b, a] = pick(ITEM_TALK);
+  return [...(b ? [P(b, "O")] : []), P(pick(anyForms()), "O"), ...(a ? [P(a, "O")] : [])];
+}
+const longTalk = (): Piece[] => {
+  const r = rnd();
+  if (r < 0.2) return storySentence();
+  if (r < 0.36) return takeOffTalk();
+  return Array.from({ length: pick([1, 1, 2, 2, 3, 4]) }, () => (chance(0.1) ? itemInTalk() : [P(chat(), "O")])).flat();
+};
+
 /** One small mishearing of a sound-key word: a vowel swapped, lengthened, added or dropped. */
 function nearMiss(w: string): string {
   const swaps: [RegExp, string][] = [[/e$/, "i"], [/i$/, "e"], [/o/, "u"], [/u/, "o"], [/a$/, "e"], [/e/, "a"], [/a(?=[^aeiou]*$)/, "o"]];
@@ -590,6 +788,16 @@ const withLeadIn = (pieces: Piece[]) => (chance(0.12) ? [P(pick(LEAD_IN), "O"), 
 // Shares: grocery and veg hotel keep the same number of sentences as the 240k set
 // before the other trades (at 300k), the five new trades get the rest.
 function makeOne(): Example | null {
+  // a third: how people really talk (talk + order in one breath, every way of taking off, new items, long talk)
+  if (chance(0.3)) {
+    const t = rnd();
+    if (t < 0.36) return toExample(mixedSentence(), 0);
+    if (t < 0.58) return toExample(takeOffSentence(), 0);
+    if (t < 0.66) return toExample(withLeadIn(describedSentence()), 0);
+    if (t < 0.72) return toExample(newItemSentence(), 0);
+    if (t < 0.75) return toExample(commandSentence(), 0);
+    return toExample(longTalk(), 1);
+  }
   const r = rnd();
   if (r < 0.36) return toExample(withLeadIn(addSentence()), 0);
   if (r < 0.5) return toExample(withLeadIn(hotelSentence()), 0);
@@ -608,10 +816,17 @@ function makeOne(): Example | null {
 const total = Number(process.argv[2] ?? 150000);
 mkdirSync("ml/data", { recursive: true });
 const seen = new Set<string>();
+// the exam (src/ml/evalTalkData.ts and friends) must never be trained on
+const exam = new Set([...TALK_CASES, ...FRESH_CASES].map(([, , said]) => tokenize(said.replace(/ನಿನ್ನೆ/g, "yesterday")).join(" ")));
+let kept = 0;
 const examples: Example[] = [];
 while (examples.length < total) {
   const ex = makeOne();
   if (!ex) continue;
+  if (exam.has(ex.tokens.join(" ")) && ex.tokens.length > 2) {
+    kept++;
+    continue;
+  }
   const k = ex.tokens.join(" ") + "|" + ex.tags.join(" ");
   if (seen.has(k) && chance(0.8)) continue; // keep the set varied
   seen.add(k);
@@ -646,6 +861,7 @@ writeFileSync(
 const tagCount: Record<string, number> = {};
 for (const e of examples) for (const t of e.tags) tagCount[t] = (tagCount[t] ?? 0) + 1;
 console.log(`wrote ${examples.length - nValid} train + ${nValid} valid + ${test.length} held-out test sentences from ${groups.length} items + ${dishes.length + moreDishes.length} dishes + ${tradeItems.length} trade items`);
+console.log(`left out because it is in the exam: ${kept}`);
 console.log("tags:", JSON.stringify(tagCount));
 console.log("examples:");
-for (const e of examples.slice(nValid, nValid + 8)) console.log("  ", e.tokens.map((t, i) => `${t}/${e.tags[i]}`).join(" "), e.talk ? "[TALK]" : "");
+for (const e of examples.slice(nValid, nValid + Number(process.env.SHOW ?? 8))) console.log("  ", e.tokens.map((t, i) => `${t}/${e.tags[i]}`).join(" "), e.talk ? "[TALK]" : "");

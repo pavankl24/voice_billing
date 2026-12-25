@@ -1,6 +1,7 @@
 package in.lekka.app;
 
 import android.Manifest;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.os.Build;
@@ -56,11 +57,21 @@ public class LekkaSpeechPlugin extends Plugin {
 
     private static final String TAG = "LekkaSpeech";
 
-    /** A session that hears nothing back from Google for this long is ended (some builds never answer). */
+    /**
+     * A session that hears nothing back from Google for this long is ended (some builds never answer).
+     * Counted from the last words, never from the start: someone may talk on and on without a pause.
+     */
     private static final long SESSION_LIMIT_MS = 15000;
     /** Silence that ends a phrase. Google's default is 1–2 s; shorter makes every reply sooner. */
     private static final long COMPLETE_SILENCE_MS = 700;
     private static final long POSSIBLY_COMPLETE_SILENCE_MS = 500;
+    /** How long a recogniser gets to start reading Opeska's microphone before it is given the usual way. */
+    private static final long FEED_CHECK_MS = 5000;
+    /** After listening stops, the microphone is let go when no new phrase starts within this time. */
+    private static final long MIC_LINGER_MS = 1200;
+    /** The phone's speech service gets updates: try Opeska's microphone again after two weeks. */
+    private static final long FEED_RETRY_MS = 14L * 24 * 3600 * 1000;
+    private static final String PREFS = "opeska-speech", FEED_BROKEN_AT = "feedBrokenAt";
     /** Android 13+ biasing list: the recogniser only takes a short list. */
     private static final int MAX_BIASING = 60;
 
@@ -86,6 +97,16 @@ public class LekkaSpeechPlugin extends Plugin {
     private boolean onDeviceReady;
     /** set when offline / on-device / reuse failed once: not tried again this run */
     private boolean offlineBroken, onDeviceBroken, reuseBroken;
+    /**
+     * This phone's recogniser doesn't read Opeska's microphone: it opens the microphone itself (with
+     * its tones). Remembered for FEED_RETRY_MS, so the check doesn't cost time at every start.
+     */
+    private boolean feedBroken;
+    /** Opeska's own microphone (Android 13+), open while listening */
+    private MicFeed mic;
+    private final Runnable letMicGo = this::closeMic;
+    /** says the total and the day's summary aloud */
+    private Speaker speaker;
 
     private boolean debug() {
         return (getContext().getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
@@ -93,6 +114,17 @@ public class LekkaSpeechPlugin extends Plugin {
 
     private void dlog(String msg) {
         if (debug()) Log.d(TAG, msg);
+    }
+
+    @Override
+    public void load() {
+        long at = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(FEED_BROKEN_AT, 0);
+        feedBroken = at > 0 && System.currentTimeMillis() - at < FEED_RETRY_MS;
+    }
+
+    private void feedFailed() {
+        feedBroken = true;
+        getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong(FEED_BROKEN_AT, System.currentTimeMillis()).apply();
     }
 
     @PluginMethod
@@ -150,6 +182,42 @@ public class LekkaSpeechPlugin extends Plugin {
         });
     }
 
+    /**
+     * Say something aloud; answers when it has been said. The microphone is let go first, so
+     * Opeska never hears its own "ಒಟ್ಟು 450 ರೂಪಾಯಿ" as a payment (the web code starts listening again after).
+     */
+    @PluginMethod
+    public void say(PluginCall call) { // see also hush()
+        final String kn = call.getString("kn", ""), en = call.getString("en", "");
+        main.post(() -> {
+            if (rec != null) {
+                int id = session;
+                destroyLive();
+                emit("end", id, null);
+            }
+            closeMic();
+            if (paused) {
+                call.resolve();
+                return;
+            }
+            speaker().say(kn, en, (lang) -> {
+                dlog("said in " + lang);
+                JSObject r = new JSObject();
+                r.put("lang", lang == null ? "" : lang);
+                call.resolve(r);
+            });
+        });
+    }
+
+    /** Stop speaking (it took too long, or the shopkeeper wants the microphone). */
+    @PluginMethod
+    public void hush(PluginCall call) {
+        main.post(() -> {
+            if (speaker != null) speaker.stop();
+            call.resolve();
+        });
+    }
+
     private void dropPending() {
         int old = pending.getInt("id", 0);
         pending.resolve();
@@ -185,6 +253,7 @@ public class LekkaSpeechPlugin extends Plugin {
                 return;
             }
             probe(lang);
+            speaker().prepare(); // the total is said soon after
             session = id;
             final boolean onDevice = onDeviceReady && !onDeviceBroken && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
             final boolean offline = !onDevice && offlineReady && !offlineBroken;
@@ -213,7 +282,15 @@ public class LekkaSpeechPlugin extends Plugin {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !biasing.isEmpty()) {
                 intent.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, biasing);
             }
-            // No beep-hiding by muting streams: on phones that changes the ringer and can leave it muted.
+            // Google's start/stop tones: none when the recogniser is fed from Opeska's own microphone
+            // (MicFeed, Android 13+). Never by muting streams: the tones are on the notification
+            // channel, so that changes the phone's ringer and can leave it muted.
+            main.removeCallbacks(letMicGo);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !feedBroken) {
+                if (mic == null) mic = new MicFeed();
+                l.feed = mic.session();
+                if (l.feed != null) l.feed.into(intent);
+            }
             try {
                 mine.startListening(intent);
             } catch (RuntimeException e) {
@@ -225,14 +302,8 @@ public class LekkaSpeechPlugin extends Plugin {
                 call.resolve();
                 return;
             }
-            dlog("start #" + id + (reused ? " reused" : " new") + (onDevice ? " on-device" : "") + (offline ? " offline" : "") + " bias=" + biasing.size());
-            main.postDelayed(() -> {
-                if (current == l) { // Google never answered: end it so the web code starts a fresh one
-                    destroyLive();
-                    emitError(id, "no-speech");
-                    emit("end", id, null);
-                }
-            }, SESSION_LIMIT_MS);
+            dlog("start #" + id + (reused ? " reused" : " new") + (onDevice ? " on-device" : "") + (offline ? " offline" : "") + (l.feed != null ? " own-mic" : "") + " bias=" + biasing.size());
+            l.stillAlive();
             call.resolve();
         });
     }
@@ -323,8 +394,28 @@ public class LekkaSpeechPlugin extends Plugin {
         return false;
     }
 
+    private Speaker speaker() {
+        if (speaker == null) speaker = new Speaker(getContext());
+        return speaker;
+    }
+
+    private void closeMic() {
+        main.removeCallbacks(letMicGo);
+        if (mic != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) mic.close();
+    }
+
+    /** The phrase is over: the microphone stays open a moment for the next one. */
+    private void endFeed(Listener l) {
+        if (l == null || l.feed == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return;
+        l.feed.finish();
+        l.feed = null;
+        main.removeCallbacks(letMicGo);
+        main.postDelayed(letMicGo, MIC_LINGER_MS);
+    }
+
     /** End the live session's recogniser for good (errors, aborts, pause). */
     private void destroyLive() {
+        endFeed(current);
         current = null;
         if (rec != null) {
             rec.setRecognitionListener(null);
@@ -347,12 +438,14 @@ public class LekkaSpeechPlugin extends Plugin {
         // running and will ask to start again; that start waits in `pending` until Opeska is back.
         main.post(() -> {
             paused = true;
+            if (speaker != null) speaker.stop();
             dropIdle();
             if (rec != null) {
                 int id = session;
                 destroyLive();
                 emit("end", id, null);
             }
+            closeMic();
         });
     }
 
@@ -372,6 +465,8 @@ public class LekkaSpeechPlugin extends Plugin {
     protected void handleOnDestroy() {
         destroyLive();
         dropIdle();
+        closeMic();
+        if (speaker != null) speaker.close();
     }
 
     private void emit(String event, int id, JSObject data) {
@@ -418,6 +513,8 @@ public class LekkaSpeechPlugin extends Plugin {
         private final long startedAt = SystemClock.uptimeMillis();
         private long speechEndedAt;
         private boolean heard;
+        /** Opeska's microphone for this session (Android 13+) */
+        private MicFeed.Session feed;
 
         Listener(SpeechRecognizer owner, int id, boolean onDevice, boolean offline, boolean reused) {
             this.owner = owner;
@@ -431,11 +528,40 @@ public class LekkaSpeechPlugin extends Plugin {
             return current != this;
         }
 
+        private final Runnable giveUp = () -> {
+            if (stale()) return;
+            destroyLive(); // Google never answered: end it so the web code starts a fresh one
+            emitError(getId(), "no-speech");
+            emit("end", getId(), null);
+        };
+
+        private int getId() {
+            return id;
+        }
+
+        /** Words came (or it just started): wait another SESSION_LIMIT_MS. */
+        void stillAlive() {
+            main.removeCallbacks(giveUp);
+            main.postDelayed(giveUp, SESSION_LIMIT_MS);
+        }
+
         @Override
         public void onReadyForSpeech(Bundle params) {
             if (stale()) return;
             dlog("#" + id + " ready in " + (SystemClock.uptimeMillis() - startedAt) + " ms");
             emit("audiostart", id, null);
+            // A recogniser that ignores the sound it is given would hear nothing for ever.
+            if (feed != null) {
+                main.postDelayed(() -> {
+                    if (stale() || feed == null || heard || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || feed.taken()) return;
+                    dlog("#" + id + " doesn't read Opeska's microphone");
+                    feedFailed();
+                    destroyLive();
+                    closeMic();
+                    emitError(id, "no-speech");
+                    emit("end", id, null);
+                }, FEED_CHECK_MS);
+            }
         }
 
         @Override
@@ -460,6 +586,7 @@ public class LekkaSpeechPlugin extends Plugin {
         public void onEndOfSpeech() {
             if (stale()) return;
             speechEndedAt = SystemClock.uptimeMillis();
+            endFeed(this); // what is said from now on belongs to the next phrase
             emit("speechend", id, null);
         }
 
@@ -481,6 +608,11 @@ public class LekkaSpeechPlugin extends Plugin {
                 reuseBroken = true;
                 name = "no-speech";
             }
+            if (feed != null && !heard && error == SpeechRecognizer.ERROR_AUDIO) {
+                feedFailed();
+                closeMic();
+                name = "no-speech";
+            }
             dlog("#" + id + " error " + error + " after " + lived + " ms → " + name);
             destroyLive();
             emitError(id, name);
@@ -494,6 +626,7 @@ public class LekkaSpeechPlugin extends Plugin {
             if (speechEndedAt > 0) dlog("#" + id + " final " + (SystemClock.uptimeMillis() - speechEndedAt) + " ms after speech ended");
             sendResult(results, true);
             // Keep this recogniser for the next phrase (it finished cleanly), then say "end" at once.
+            endFeed(this);
             current = null;
             rec = null;
             if (!reuseBroken && !paused) {
@@ -510,6 +643,7 @@ public class LekkaSpeechPlugin extends Plugin {
         public void onPartialResults(Bundle partial) {
             if (stale()) return;
             heard = true;
+            stillAlive();
             sendResult(partial, false);
         }
 

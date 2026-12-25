@@ -7,8 +7,9 @@
 // microphone itself, cuts the sound into phrases at pauses (PhraseDetector below),
 // and sends each phrase as a small 16 kHz WAV to `${VITE_ASR_URL}/transcribe`.
 //
-// Privacy: audio is kept in memory only until its phrase is sent; nothing is
-// stored, and nothing goes anywhere except the configured speech server.
+// Privacy: audio is kept in memory only, and nothing goes anywhere except the
+// configured speech server. Each answer carries its sound (`clip`), which the app
+// stores on the phone only while the shop has "Save voice clips" on (learning.ts).
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { COMMAND_HINTS } from "./parser";
@@ -310,11 +311,13 @@ class SharedMic {
     else void this.open();
   }
 
-  remove(u: MicUser) {
+  /** `now`: close at once, because the phone's own recogniser needs the microphone next */
+  remove(u: MicUser, now = false) {
     if (!this.users.delete(u)) return;
     if (!this.users.size) {
       clearTimeout(this.closeTimer);
-      this.closeTimer = window.setTimeout(() => this.close(), MIC_GRACE_MS);
+      if (now) this.close();
+      else this.closeTimer = window.setTimeout(() => this.close(), MIC_GRACE_MS);
     }
   }
 
@@ -405,6 +408,57 @@ class SharedMic {
 }
 
 let mic: SharedMic | null = null;
+
+/**
+ * Record one phrase on this phone and hand it back as a 16 kHz WAV; it is sent
+ * nowhere. Used for voice clips where the phone's own recogniser does the hearing
+ * (stop that first: they can't share the microphone). null: nothing was said.
+ */
+export function recordPhrase({ signal, onReady, onLevel, timeoutMs = 8000 }: {
+  signal: AbortSignal;
+  /** the microphone is open: speak now */
+  onReady?: () => void;
+  onLevel?: (level: number) => void;
+  timeoutMs?: number;
+}): Promise<Blob | null> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return resolve(null);
+    const m = (mic ??= new SharedMic());
+    let rate = 0;
+    let detector: PhraseDetector | null = null;
+    let heard = false; // in the middle of a phrase
+    const deadline = Date.now() + timeoutMs;
+    const finish = (done: () => void) => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", nothing);
+      m.remove(user, true);
+      done();
+    };
+    const nothing = () => finish(() => resolve(null));
+    const timer = setTimeout(() => !heard && nothing(), timeoutMs);
+    const user: MicUser = {
+      opened: (r) => {
+        rate = r;
+        detector = new PhraseDetector({ sampleRate: r });
+        onReady?.();
+      },
+      audio: (samples) => {
+        if (!detector) return;
+        for (const ev of detector.push(samples)) {
+          heard = ev.type === "start";
+          if (ev.type !== "end") continue;
+          const wav = encodeWav(resample(ev.audio, rate, SERVER_RATE), SERVER_RATE);
+          return finish(() => resolve(new Blob([wav], { type: "audio/wav" })));
+        }
+        if (!heard && Date.now() >= deadline) return nothing(); // only a cough or a click
+        onLevel?.(Math.min(1, detector.level * 6));
+      },
+      failed: (error) => finish(() => reject(new Error(error))),
+    };
+    signal.addEventListener("abort", nothing);
+    m.add(user);
+  });
+}
 
 // ── the recogniser ───────────────────────────────────────────────────────────────
 
@@ -534,7 +588,7 @@ export class ServerRecognition {
       if (!text || a.ignored) return; // nothing said, or not the shopkeeper's voice
       const alts: any = [{ transcript: text }];
       alts.isFinal = true;
-      this.onresult?.({ resultIndex: 0, results: [alts], afterSpeechMs: Date.now() - endedAt });
+      this.onresult?.({ resultIndex: 0, results: [alts], afterSpeechMs: Date.now() - endedAt, clip: new Blob([wav], { type: "audio/wav" }) });
     });
   }
 }

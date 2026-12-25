@@ -42,7 +42,7 @@ from a single React/TypeScript code base that also runs as a Progressive Web App
 - Cash, UPI (QR code generated on screen) and customer credit ledger.
 - Split payment by voice, for example a partial cash payment with the balance added to
   a named customer's credit account.
-- Receipts sent by SMS and WhatsApp automatically through Opeska's message server, or from
+- Receipts sent by SMS and WhatsApp automatically through Opeska's server, or from
   the phone's own SMS or WhatsApp application where the server is not set up.
 
 **Catalogue**
@@ -138,10 +138,10 @@ src/
 public/models/             Trained model weights (nlu.bin, nlu.json)
 ml/                        Training-data generator and model training (see ml/README.md)
 asr/                       Self-hosted speech-recognition server (see asr/README.md)
-server/                    Message server: sends bills by SMS and WhatsApp (Cloudflare Worker)
+server/                    Opeska's server: sends bills, checks plans and payments (Cloudflare Worker)
 android/                   Capacitor Android project
 assets/                    Icon sources and Play Store graphics
-docs/                      Play Store checklist, message and OTP setup, draft privacy policy
+docs/                      Play Store checklist, setup steps for login, messages and plans, draft privacy policy
 voice-tests/               Script for recording evaluation clips (recordings are not committed)
 ```
 
@@ -172,15 +172,17 @@ Copy `.env.example` to `.env` and provide the Firebase web-app configuration:
 | `VITE_FIREBASE_AUTH_DOMAIN` | Firebase authentication domain |
 | `VITE_FIREBASE_PROJECT_ID` | Firebase project ID |
 | `VITE_FIREBASE_APP_ID` | Firebase web app ID |
-| `VITE_MESSAGE_URL` | Address of the message server (optional) |
+| `VITE_SERVER_URL` | Address of Opeska's server (optional) |
+| `VITE_APP_CHECK`, `VITE_RECAPTCHA_KEY` | Firebase App Check (optional) |
 
 Enable the Google and Phone sign-in providers in Firebase Authentication. Without this
 configuration the login screen offers a local demo mode. `.env` is excluded from version
 control.
 
-Phone login in the Android app also needs `android/app/google-services.json`, and automatic
-bills need the message server in `server/` (a Cloudflare Worker) with an SMS and a WhatsApp
-Business account. Steps: [docs/MESSAGES.md](docs/MESSAGES.md).
+Phone and Google login in the Android app also need `android/app/google-services.json`.
+Automatic bills and paid plans need the server in `server/` (a Cloudflare Worker). Steps:
+[docs/MESSAGES.md](docs/MESSAGES.md) for login and messages, [docs/PLANS.md](docs/PLANS.md)
+for plans, Google Play payments and App Check.
 
 ### Cloud backup (Firestore)
 
@@ -283,6 +285,8 @@ A draft privacy policy is in [docs/privacy-policy.md](docs/privacy-policy.md).
 | Self-hosted speech server with speaker verification | Implemented, not yet integrated |
 | On-device storage (IndexedDB) with Firestore cloud backup | Implemented; needs the Firebase project |
 | Automatic SMS / WhatsApp bills, native OTP login | Implemented; needs the owner's accounts (docs/MESSAGES.md) |
+| Native Google sign-in, account deletion | Implemented; Google sign-in needs `google-services.json` |
+| Free / Pro plans, 3-day trial, Google Play payments, App Check | Implemented, switched off (docs/PLANS.md) |
 | Google Play release | Not started (see docs/PLAY_STORE.md) |
 
 Planned work:
@@ -292,6 +296,4 @@ Planned work:
   fine-tuning on recorded shop audio).
 - Continuous microphone capture in the Android app (removes the recogniser's start and
   stop tones).
-- Native Google sign-in for the Android app (web sign-in does not run inside the app's
-  WebView), and account and backup deletion.
-- Automatic khata reminders through the message server.
+- Automatic khata reminders through Opeska's server.

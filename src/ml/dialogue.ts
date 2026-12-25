@@ -19,7 +19,7 @@ export class Dialogue {
     if (!topic) return actions;
     return actions.map((a) => {
       // "ಇನ್ನೊಂದು ಕೆಜಿ ಜಾಸ್ತಿ ಮಾಡಿ" right after asking about an item: that item
-      if (a.type === "changeQty" && !a.product) return { ...a, product: topic };
+      if (a.type === "changeQty" && !a.product && !a.named) return { ...a, product: topic };
       if (a.type !== "setLastQty") return a;
       const item = buildItem(topic, a.atoms, "", 1);
       return lineProductIds.includes(topic.id) ? { type: "setQty", item } : { type: "add", item };
@@ -28,7 +28,7 @@ export class Dialogue {
 
   /** Call after every sentence, with what it did. */
   note(text: string, catalog: Product[], actions: Action[]): void {
-    const billed = actions.some((a) => a.type === "add" || a.type === "setQty" || a.type === "setLastQty" || a.type === "remove" || a.type === "changeQty");
+    const billed = actions.some((a) => a.type === "add" || a.type === "setQty" || a.type === "setLastQty" || a.type === "remove" || a.type === "changeQty" || a.type === "swap");
     if (billed) {
       this.topic = null; // the bill moved on
       return;

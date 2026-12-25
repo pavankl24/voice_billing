@@ -11,8 +11,8 @@ const config: CapacitorConfig = {
     allowMixedContent: false,
   },
   plugins: {
-    // OTP login: Android sends the code, the web Firebase login checks it (src/lib/nativeOtp.ts)
-    FirebaseAuthentication: { skipNativeAuth: true, providers: ["phone"] },
+    // OTP and Google login: Android does the asking, the web Firebase login checks it (src/lib/auth.tsx)
+    FirebaseAuthentication: { skipNativeAuth: true, providers: ["phone", "google.com"] },
   },
 };
 

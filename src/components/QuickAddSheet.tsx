@@ -49,7 +49,7 @@ export default function QuickAddSheet({ item, heard, onClose }: {
     haptic([12, 30, 18]);
     toast({
       kind: "ok",
-      text: line ? `${p.kn || p.name} saved · ${qtyText(line, p)} added to the bill` : `${p.kn || p.name} saved to your items`,
+      text: line ? `${p.kn || p.name} saved, ${qtyText(line, p)} added to the bill` : `${p.kn || p.name} saved to your items`,
     });
     onClose();
   };
@@ -75,7 +75,7 @@ export default function QuickAddSheet({ item, heard, onClose }: {
   );
 
   return (
-    <Sheet title="New item · ಹೊಸ ಸಾಮಾನು" onClose={onClose}>
+    <Sheet title="New item" onClose={onClose}>
       <form
         className="stack"
         onSubmit={(e) => {
@@ -85,10 +85,10 @@ export default function QuickAddSheet({ item, heard, onClose }: {
       >
         {heard && <div className="small muted">Heard: “{heard}”</div>}
         <div className="row">
-          <input className="field kn-field" aria-label="Kannada name" value={draft.kn} placeholder="ಕನ್ನಡ ಹೆಸರು" onChange={(e) => setDraft({ ...draft, kn: e.target.value })} />
+          <input className="field kn-field" aria-label="Kannada name" value={draft.kn} placeholder="Kannada name" onChange={(e) => setDraft({ ...draft, kn: e.target.value })} />
           <input className="field" aria-label="English name" value={draft.name} placeholder="English name" onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
         </div>
-        <div className="small muted">Your selling price{draft.type === "packed" && (draft.variants?.length ?? 0) > 1 ? " — leave a size empty if you don't sell it" : ""}:</div>
+        <div className="small muted">Your selling price{draft.type === "packed" && (draft.variants?.length ?? 0) > 1 ? ". Leave a size empty if you don't sell it" : ""}:</div>
         <div className="pr-fields">
           {draft.type === "loose"
             ? field(draft.id, `per ${draft.unit === "litre" ? "litre" : "kg"}`, true)
@@ -97,7 +97,7 @@ export default function QuickAddSheet({ item, heard, onClose }: {
         <div className="row" style={{ marginTop: 4 }}>
           <button type="button" className="btn grow" onClick={onClose}>Not now</button>
           <button type="submit" className="btn primary grow" disabled={!ok}>
-            Save &amp; add{draft.type === "loose" && num(draft.id) > 0 ? ` · ${money(num(draft.id))}` : ""}
+            Save &amp; add{draft.type === "loose" && num(draft.id) > 0 ? `, ${money(num(draft.id))}` : ""}
           </button>
         </div>
       </form>

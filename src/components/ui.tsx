@@ -1,160 +1,130 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { haptic, lastTap, reducedMotion } from "./base";
+import { useBackCloses } from "../lib/backButton";
+import { haptic, reducedMotion } from "./base";
 import { useRubberBand, useStage } from "./feel";
-import { Scramble } from "./fx";
 
-const EASE_MASS = "cubic-bezier(.2,.95,.25,1)";
 
-/**
- * A bottom sheet. How it arrives depends on where it came from:
- *  · `from` (the row or tile that was tapped): that element grows into the sheet — the
- *    eye never loses it — and the sheet shrinks back into it on close;
- *  · a tap anywhere else: a circular wipe spreading from the finger;
- *  · nothing (opened by voice): a wipe up from the bottom with a little weight.
- * Everything behind it dims and recedes (stage the focus); its edges rubber-band.
- * It is rendered at the top of the page (portal), so a transformed screen can't shift it.
- */
+/** A panel from the bottom for one job. Tapping outside, or Back, closes it. Drawn at the top of the page (portal). */
 export function Sheet({ onClose, children, title, from, className = "" }: {
   onClose: () => void;
   children: ReactNode;
   title?: string;
-  /** the element that was tapped to open this sheet (it grows into the sheet) */
+  /** the element that was tapped to open this sheet */
   from?: HTMLElement | null;
-  /** extra class on the sheet, e.g. "full" for a full-screen list */
+  /** "full": a page of its own, with a back arrow (settings, long lists) */
   className?: string;
 }) {
-  const bg = useRef<HTMLDivElement>(null);
+  const full = /\bfull\b/.test(className);
   const ref = useRef<HTMLDivElement>(null);
-  const source = useRef(from);
   useStage(true);
-  useRubberBand(ref);
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", k);
-    return () => window.removeEventListener("keydown", k);
-  }, [onClose]);
+  const noBand = useRef<HTMLDivElement>(null); // a page scrolls inside itself
+  useRubberBand(full ? noBand : ref);
+  useBackCloses(onClose);
 
+  // a short slide up; what was tapped gets the focus back when the sheet closes
   useLayoutEffect(() => {
-    const sheet = ref.current;
-    const scrim = bg.current;
-    if (!sheet || !scrim) return;
-    const src = source.current?.isConnected ? source.current : null;
-    if (!reducedMotion()) {
-      const r = sheet.getBoundingClientRect();
-      if (src) {
-        // expand the same element: a window the size of the tapped row, sitting on it, grows into the sheet
-        const s = src.getBoundingClientRect();
-        src.classList.add("expand-src");
-        sheet.classList.add("expanding");
-        const l = Math.max(0, s.left - r.left);
-        const rt = Math.max(0, r.right - s.right);
-        const b = Math.max(0, r.height - s.height);
-        sheet.animate(
-          [
-            { transform: `translateY(${s.top - r.top}px)`, clipPath: `inset(0px ${rt}px ${b}px ${l}px round 14px)` },
-            { transform: "translateY(0px)", clipPath: "inset(0px 0px 0px 0px round 22px 22px 0px 0px)" },
-          ],
-          { duration: 420, easing: EASE_MASS },
-        ).onfinish = () => sheet.classList.remove("expanding");
-      } else {
-        const tap = lastTap();
-        if (tap && tap.y >= r.top - 40) {
-          // reveal with mass: a circle wipe from the finger, with a small weighted drop
-          const x = tap.x - r.left;
-          const y = Math.max(0, tap.y - r.top);
-          const R = Math.hypot(Math.max(x, r.width - x), Math.max(y, r.height - y)) + 8;
-          sheet.animate(
-            [
-              { clipPath: `circle(24px at ${x}px ${y}px)`, transform: "translateY(18px)" },
-              { clipPath: `circle(${R}px at ${x}px ${y}px)`, transform: "translateY(-2px)", offset: 0.8 },
-              { clipPath: `circle(${R}px at ${x}px ${y}px)`, transform: "translateY(0px)" },
-            ],
-            { duration: 440, easing: EASE_MASS },
-          );
-        } else {
-          sheet.animate(
-            [
-              { clipPath: "inset(100% 0px 0px 0px round 22px 22px 0px 0px)", transform: "translateY(36px)" },
-              { clipPath: "inset(0% 0px 0px 0px round 22px 22px 0px 0px)", transform: "translateY(-3px)", offset: 0.75 },
-              { clipPath: "inset(0% 0px 0px 0px round 22px 22px 0px 0px)", transform: "translateY(0px)" },
-            ],
-            { duration: 420, easing: EASE_MASS },
-          );
-        }
-      }
-    } else src?.classList.add("expand-src");
+    const opener = from;
+    if (!reducedMotion()) ref.current?.animate([{ transform: full ? "translateX(40px)" : "translateY(32px)", opacity: 0.4 }, { transform: "none", opacity: 1 }], { duration: 170, easing: "ease-out" });
+    return () => opener?.isConnected ? opener.focus({ preventScroll: true }) : undefined;
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // the way out: a copy of the sheet shrinks back into its row (or wipes down), then goes
-    return () => {
-      const rect = sheet.getBoundingClientRect();
-      const top = sheet.scrollTop;
-      const ghost = reducedMotion() ? null : (scrim.cloneNode(true) as HTMLElement);
-      queueMicrotask(() => {
-        if (scrim.isConnected) return; // not really closing (React dev double-run)
-        const back = source.current?.isConnected ? source.current : null;
-        if (!ghost) return back?.classList.remove("expand-src");
-        ghost.classList.add("ghost");
-        ghost.setAttribute("aria-hidden", "true");
-        ghost.setAttribute("inert", "");
-        document.body.appendChild(ghost);
-        const gs = ghost.querySelector<HTMLElement>(".sheet");
-        if (!gs) {
-          ghost.remove();
-          return back?.classList.remove("expand-src");
-        }
-        gs.scrollTop = top;
-        ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, easing: "ease-out", fill: "forwards" });
-        let a: Animation;
-        if (back) {
-          const s = back.getBoundingClientRect();
-          const l = Math.max(0, s.left - rect.left);
-          const rt = Math.max(0, rect.right - s.right);
-          const b = Math.max(0, rect.height - s.height);
-          gs.scrollTop = 0;
-          a = gs.animate(
-            [
-              { transform: "translateY(0px)", clipPath: "inset(0px 0px 0px 0px round 22px 22px 0px 0px)", opacity: 1 },
-              { transform: `translateY(${s.top - rect.top}px)`, clipPath: `inset(0px ${rt}px ${b}px ${l}px round 14px)`, opacity: 1, offset: 0.85 },
-              { transform: `translateY(${s.top - rect.top}px)`, clipPath: `inset(0px ${rt}px ${b}px ${l}px round 14px)`, opacity: 0 },
-            ],
-            { duration: 320, easing: "cubic-bezier(.3,.8,.3,1)", fill: "forwards" },
-          );
-        } else {
-          a = gs.animate(
-            [
-              { transform: "translateY(0px)", clipPath: "inset(0% 0px 0px 0px round 22px 22px 0px 0px)" },
-              { transform: "translateY(40px)", clipPath: "inset(100% 0px 0px 0px round 22px 22px 0px 0px)" },
-            ],
-            { duration: 240, easing: "cubic-bezier(.5,0,.75,0)", fill: "forwards" },
-          );
-        }
-        let gone = false;
-        const end = () => {
-          if (gone) return;
-          gone = true;
-          ghost.remove();
-          back?.classList.remove("expand-src");
-        };
-        a.onfinish = end;
-        setTimeout(end, 500);
-      });
-    };
-  }, []);
+  // a page also goes back when a finger pulls it to the right from its left edge
+  const pull = useRef({ x: -1, y: 0 });
+  if (full) {
+    return createPortal(
+      <div
+        ref={ref}
+        className={`sheet ${className}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        onTouchStart={(e) => (pull.current = { x: e.touches[0].clientX < 28 ? e.touches[0].clientX : -1, y: e.touches[0].clientY })}
+        onTouchEnd={(e) => {
+          const { x, y } = pull.current;
+          const t = e.changedTouches[0];
+          if (x >= 0 && t.clientX - x > 90 && Math.abs(t.clientY - y) < 60) onClose();
+        }}
+      >
+        <header className="page-head">
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Back"><Icon.back /></button>
+          <h2>{title}</h2>
+        </header>
+        <div className="page-body">{children}</div>
+      </div>,
+      document.body,
+    );
+  }
 
   return createPortal(
-    <div ref={bg} className="sheet-bg" onClick={onClose}>
+    <div className="sheet-bg" onClick={onClose}>
       <div ref={ref} className={`sheet ${className}`} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={title}>
         <div className="grab" aria-hidden />
         {title && (
           <h2>
-            <Scramble text={title} once={`sheet:${title}`} />
+            {title}
           </h2>
         )}
         {children}
       </div>
     </div>,
     document.body,
+  );
+}
+
+/** A question that needs an answer before anything changes. */
+export function Dialog({ title, children, ok = "OK", cancel = "Cancel", danger, onOk, onClose }: {
+  title: string;
+  children?: ReactNode;
+  ok?: string;
+  cancel?: string;
+  danger?: boolean;
+  onOk: () => void;
+  onClose: () => void;
+}) {
+  useBackCloses(onClose);
+  return createPortal(
+    <div className="dialog-bg" onClick={onClose}>
+      <div className="dialog" role="alertdialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+        <h2>{title}</h2>
+        <div className="dialog-body">{children}</div>
+        <div className="dialog-acts">
+          <button type="button" className="text-btn" onClick={onClose}>{cancel}</button>
+          <button type="button" className={`text-btn strong ${danger ? "danger" : ""}`} autoFocus onClick={() => { onClose(); onOk(); }}>{ok}</button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/** The one search bar of the app: magnifier, words, ✕ to clear, and a scan button inside it where packs can be scanned. */
+export function SearchField({ value, onChange, placeholder, onScan }: { value: string; onChange: (v: string) => void; placeholder: string; onScan?: () => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <div className="search-field">
+      <Icon.search />
+      <input ref={input} type="search" enterKeyHint="search" autoComplete="off" aria-label={placeholder} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
+      {value ? (
+        <button type="button" aria-label="Clear" onClick={() => { onChange(""); input.current?.focus(); }}><Icon.close /></button>
+      ) : onScan ? (
+        <button type="button" aria-label="Scan barcode" onClick={onScan}><Icon.scan /></button>
+      ) : null}
+    </div>
+  );
+}
+
+/** A row that opens a page: what it is, and what it is set to now. */
+export function NavRow({ icon, title, value, onClick, danger }: { icon?: ReactNode; title: string; value?: ReactNode; onClick: () => void; danger?: boolean }) {
+  return (
+    <button type="button" className={`nav-row ${danger ? "danger" : ""}`} onClick={onClick}>
+      {icon && <span className="nr-ico" aria-hidden>{icon}</span>}
+      <span className="grow">
+        <span className="nr-title">{title}</span>
+        {value && <span className="nr-value">{value}</span>}
+      </span>
+      {!danger && <Icon.chevR />}
+    </button>
   );
 }
 
@@ -209,7 +179,7 @@ export function PinGate({ pin, children, what }: { pin: string; children: ReactN
           <circle cx="12" cy="15.5" r="1.3" fill="currentColor" stroke="none" />
         </svg>
       </div>
-      <h2>Owner PIN · ಮಾಲೀಕರ ಪಿನ್</h2>
+      <h2>Owner PIN</h2>
       <div className="muted small">{what}</div>
       <div className={`pin-dots ${wrong ? "wrong" : ""}`}>
         {Array.from({ length: pin.length }, (_, i) => (
@@ -262,7 +232,25 @@ export const Icon = {
     <svg viewBox="0 0 24 24" width="18" height="18" {...P}><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>
   ),
   back: () => (
-    <svg viewBox="0 0 24 24" width="22" height="22" {...P}><path d="M15 18l-6-6 6-6" /></svg>
+    <svg viewBox="0 0 24 24" width="24" height="24" {...P}><path d="M20 12H5M11 18l-6-6 6-6" /></svg>
+  ),
+  close: () => (
+    <svg viewBox="0 0 24 24" width="20" height="20" {...P}><path d="M6 6l12 12M18 6L6 18" /></svg>
+  ),
+  shop: () => (
+    <svg viewBox="0 0 24 24" width="22" height="22" {...P}><path d="M4 10v10h16V10M3 10l2-6h14l2 6a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0zM10 20v-5h4v5" /></svg>
+  ),
+  send: () => (
+    <svg viewBox="0 0 24 24" width="22" height="22" {...P}><path d="M4 5h16v11H9l-5 4z" /><path d="M8 9h8M8 12h5" /></svg>
+  ),
+  lock: () => (
+    <svg viewBox="0 0 24 24" width="22" height="22" {...P}><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
+  ),
+  help: () => (
+    <svg viewBox="0 0 24 24" width="22" height="22" {...P}><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.8.4-1.1.9-1.1 1.8M12 17h.01" /></svg>
+  ),
+  tune: () => (
+    <svg viewBox="0 0 24 24" width="22" height="22" {...P}><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></svg>
   ),
   plus: () => (
     <svg viewBox="0 0 24 24" width="20" height="20" {...P}><path d="M12 5v14M5 12h14" /></svg>
@@ -308,7 +296,7 @@ export const Icon = {
     <svg viewBox="0 0 24 24" width="20" height="20" {...P}><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z" /><path d="M13.5 6.5l4 4" /></svg>
   ),
   trash: () => (
-    <svg viewBox="0 0 24 24" width="20" height="20" {...P}><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
+    <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden><path d="M9 3h6l1 2h4v2H4V5h4zM6 9h12l-1 11a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2zm4 3v7h1.5v-7zm2.5 0v7H14v-7z" /></svg>
   ),
   phone: () => (
     <svg viewBox="0 0 24 24" width="20" height="20" {...P}><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z" /></svg>
@@ -334,7 +322,7 @@ export const Icon = {
   warn: () => (
     <svg viewBox="0 0 24 24" width="18" height="18" {...P}><path d="M12 4l9 16H3z" /><path d="M12 10v4M12 17h.01" /></svg>
   ),
-  mic: () => (
-    <svg viewBox="0 0 24 24" width="18" height="18" {...P}><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
+  mic: ({ size = 20 }: { size?: number }) => (
+    <svg viewBox="0 0 24 24" width={size} height={size} {...P}><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" /></svg>
   ),
 };

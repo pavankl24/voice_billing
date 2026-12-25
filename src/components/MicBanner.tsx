@@ -51,13 +51,12 @@ export default function MicBanner({ state, setState, onGranted, compact = false 
   };
 
   if (state === "insecure") {
-    return <div className={`mic-banner warn ${compact ? "compact" : ""}`}>🎤 Voice needs Opeska's secure address (https://…). Open Opeska from its https link.</div>;
+    return <div className={`mic-banner warn ${compact ? "compact" : ""}`}>Voice needs Opeska's secure address (https://…). Open Opeska from its https link.</div>;
   }
 
   if (state === "denied") {
-    return (
-      <div className={`mic-banner warn ${compact ? "compact" : ""}`}>
-        <b>🎤 The microphone is blocked for Opeska</b>
+    const steps = (
+      <>
         <div className="small">Opeska can't hear you until you allow it:</div>
         <ol>
           {unblockSteps().map((s) => <li key={s}>{s}</li>)}
@@ -66,6 +65,17 @@ export default function MicBanner({ state, setState, onGranted, compact = false 
           <button className="btn sm" onClick={ask} disabled={busy}>Try again</button>
           <button className="btn sm primary" onClick={() => location.reload()}>Reload</button>
         </div>
+      </>
+    );
+    return compact ? (
+      <details className="mic-banner warn compact">
+        <summary>The microphone is blocked. Tap to see how to allow it.</summary>
+        {steps}
+      </details>
+    ) : (
+      <div className="mic-banner warn">
+        <b>The microphone is blocked for Opeska</b>
+        {steps}
       </div>
     );
   }
@@ -74,7 +84,7 @@ export default function MicBanner({ state, setState, onGranted, compact = false 
   return (
     <div className={`mic-banner ${compact ? "compact" : ""}`}>
       <div>
-        <b>🎤 Turn on the microphone</b>
+        <b>Turn on the microphone</b>
         {!compact && <div className="small muted">Opeska listens to your bill. Tap the button, then tap <b>Allow</b>.</div>}
       </div>
       <button className="btn primary" onClick={ask} disabled={busy}>{busy ? "Waiting…" : "Turn on mic"}</button>

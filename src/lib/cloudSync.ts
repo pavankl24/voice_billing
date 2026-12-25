@@ -11,12 +11,16 @@
 // shop settings on shops/{uid}. firestore.rules lets only that owner read or write it.
 // On a new phone (or after reinstalling) the first sign-in brings everything back.
 import {
+  clearIndexedDbPersistence,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
+  getDocsFromServer,
   initializeFirestore,
   persistentLocalCache,
+  terminate,
   writeBatch,
   type DocumentReference,
   type Firestore,
@@ -36,6 +40,12 @@ function fs(): Firestore | null {
   return firestore;
 }
 
+// old names kept so saved data still loads
+const dirtyKeyOf = (uid: string) => `vocora-sync-dirty-${uid}`;
+const pulledKeyOf = (uid: string) => `vocora-sync-pulled-${uid}`;
+/** stops the backup that is running now */
+let stopCurrent: (() => void) | undefined;
+
 const SETTINGS_KEY = "settings";
 /** The PIN that locks owner screens stays on the phone. */
 const cloudSettings = (s: Settings) => ({ ...s, ownerPin: "" });
@@ -49,8 +59,8 @@ export function startCloudSync(uid: string): () => void {
   const db = fs();
   if (!db) return () => {};
   const shop = doc(db, "shops", uid);
-  const dirtyKey = `vocora-sync-dirty-${uid}`; // old names kept so saved data still loads
-  const pulledKey = `vocora-sync-pulled-${uid}`;
+  const dirtyKey = dirtyKeyOf(uid);
+  const pulledKey = pulledKeyOf(uid);
   let stopped = false;
 
   // Changes not yet confirmed by the server, as "collection/id" (or "settings").
@@ -153,12 +163,48 @@ export function startCloudSync(uid: string): () => void {
     if (fromServer) localStorage.setItem(pulledKey, "1"); // offline now: try again next start
   }
 
-  return () => {
+  const stop = () => {
+    if (stopped) return;
     stopped = true;
     clearTimeout(timer);
     unsubscribe();
     setStatus({ state: "off", waiting: 0 });
   };
+  stopCurrent = stop;
+  return stop;
+}
+
+/** Delete this owner's whole online backup, and Firestore's own copy of it on this phone. */
+export async function deleteBackup(uid: string): Promise<void> {
+  stopCurrent?.();
+  const db = fs();
+  if (!db) return;
+  // if this fails half-way, the next start of the app sends everything up again
+  localStorage.removeItem(pulledKeyOf(uid));
+  localStorage.removeItem(dirtyKeyOf(uid));
+  const shop = doc(db, "shops", uid);
+  try {
+    for (const c of COLLECTIONS) {
+      const { docs } = await inTime(getDocsFromServer(collection(shop, c)));
+      for (let i = 0; i < docs.length; i += BATCH) {
+        const batch = writeBatch(db);
+        docs.slice(i, i + BATCH).forEach((d) => batch.delete(d.ref));
+        await inTime(batch.commit());
+      }
+    }
+    await inTime(deleteDoc(shop));
+  } catch (e) {
+    // no database was ever made: there is no backup to delete
+    if ((e as { code?: string }).code !== "not-found") throw new Error(`The online backup could not be deleted. ${errorText(e)}`);
+  }
+  firestore = undefined;
+  await terminate(db);
+  await clearIndexedDbPersistence(db).catch(() => {}); // another tab has it open: it clears itself later
+}
+
+/** Firestore waits for ever without internet; deleting must say so instead. */
+function inTime<T>(p: Promise<T>): Promise<T> {
+  return Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error("No answer from the internet. Try again.")), 30_000))]);
 }
 
 /** Add what the cloud has and this phone doesn't. On both, the phone's copy wins. */

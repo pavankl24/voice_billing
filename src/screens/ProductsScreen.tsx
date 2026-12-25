@@ -1,19 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import AddProductSheet from "../components/AddProductSheet";
+import { SaidWords, SaySheet } from "../components/SayItem";
 import Scanner from "../components/Scanner";
 import SetPricesSheet from "../components/SetPricesSheet";
 import StarterPackSheet from "../components/StarterPackSheet";
 import { bump, calm, foldAway, pulse, useFlipList } from "../components/feel";
-import { More, Scramble } from "../components/fx";
-import { HoldButton, SearchExpand, Segmented } from "../components/motion";
-import { Icon, PinGate, Sheet } from "../components/ui";
+import { More } from "../components/fx";
+import { HoldButton, Segmented } from "../components/motion";
+import { Icon, PinGate, SearchField, Sheet } from "../components/ui";
 import { money, setPrice } from "../lib/billing";
 import { PARCEL_ID } from "../lib/parcel";
 import { missingPrice, shopTypesOf } from "../lib/shopSetup";
 import { keyWords } from "../lib/kannada";
 import { forgetAliases } from "../lib/parser";
+import { clipText, type Said } from "../lib/sayItem";
+import { saveAudioClip } from "../ml/learning";
 import { speak } from "../lib/sound";
-import { setState, uid, useStore } from "../lib/store";
+import { getState, setState, uid, useStore } from "../lib/store";
 import type { Product, Variant } from "../lib/types";
 import { onItemsCommand, toast } from "../lib/voiceController";
 
@@ -33,6 +36,7 @@ function Products() {
   // the parcel charge is a bill line, not an item the shop sells
   const products = useMemo(() => all.filter((p) => p.id !== PARCEL_ID), [all]);
   const [q, setQ] = useState("");
+  const [finding, setFinding] = useState(false);
   const [editing, setEditing] = useState<{ p: Product; from: HTMLElement | null } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const [flash, setFlash] = useState<string | null>(null);
@@ -57,8 +61,8 @@ function Products() {
         else if (cmd.type === "ask") {
           const p = cmd.product;
           show(p.id);
-          if (p.type === "loose") speak(`${p.kn} ${p.price} ರೂಪಾಯಿ`, `${p.name} ${p.price} rupees per ${p.unit}`);
-          else speak(p.variants?.map((v) => `${v.label} ${v.price}`).join(", ") ?? "", p.variants?.map((v) => `${v.label} ${v.price} rupees`).join(", ") ?? "");
+          if (p.type === "loose") speak(`${p.kn || p.name} ${p.price} ರೂಪಾಯಿ`, `${p.name} ${p.price} rupees per ${p.unit}`);
+          else speak(p.variants?.map((v) => `${v.label} ${v.price} ರೂಪಾಯಿ`).join(", ") ?? "", p.variants?.map((v) => `${v.label} ${v.price} rupees`).join(", ") ?? "");
         } else if (cmd.type === "setPrice") {
           const p = cmd.product;
           show(p.id);
@@ -68,7 +72,7 @@ function Products() {
           }
           const old = p.type === "loose" ? p.price : cmd.variant?.price;
           setPrice(p.id, cmd.price, cmd.variant?.id);
-          toast({ kind: "ok", text: `${p.kn || p.name}${cmd.variant ? ` ${cmd.variant.label}` : ""}: ${money(old ?? 0)} → ${money(cmd.price)}` });
+          toast({ kind: "ok", text: `${p.kn || p.name}${cmd.variant ? ` ${cmd.variant.label}` : ""}: ${money(old ?? 0)} to ${money(cmd.price)}` });
         }
       }),
     [],
@@ -87,15 +91,12 @@ function Products() {
   return (
     <div>
       <div className="list-head">
-        <SearchExpand value={q} onChange={setQ} placeholder="Search name or barcode" label="Search items">
-          <div className="screen-title">
-            <Scramble text="Items · ಸಾಮಾನು" once="title:items" /> <span className="count">{products.length}</span>
-          </div>
-        </SearchExpand>
+        <div className="screen-title grow">Items <span className="count">{products.length}</span></div>
         <button className="btn primary add-btn" onClick={() => setAdding(true)} aria-label="Add item by voice, scan or typing">
-          <Icon.plus /> <Icon.mic />
+          <Icon.plus /> Add
         </button>
       </div>
+      <SearchField value={q} onChange={setQ} placeholder="Search items" onScan={() => setFinding(true)} />
       {!q && (
         <div className="items-actions">
           <button type="button" className="btn sm" onClick={() => setFromList(true)} aria-label="Add items from the ready list for your shop">
@@ -115,8 +116,8 @@ function Products() {
             <div className="grow">
               <div className="kn li-title">{p.kn || p.name}</div>
               <div className="small muted">
-                {p.name} · {p.type === "loose" ? "Loose" : "Packed"}
-                {p.variants?.some((v) => v.barcode) && " · ▮▯▮ barcode"}
+                {p.name}
+                {p.variants?.some((v) => v.barcode) && ", has barcode"}
               </div>
             </div>
             <div className="small price-col">
@@ -126,7 +127,7 @@ function Products() {
                   : <span className="no-price">price?</span>
                 : p.variants?.map((v) => (
                     <div key={v.id}>
-                      {v.label} · {v.price > 0 ? money(v.price) : <span className="no-price">price?</span>}
+                      {v.label}, {v.price > 0 ? money(v.price) : <span className="no-price">price?</span>}
                     </div>
                   ))}
             </div>
@@ -134,6 +135,17 @@ function Products() {
         ))}
       </div>
 
+      {finding && (
+        <Scanner
+          title="Find an item"
+          onCode={(code) => {
+            setFinding(false);
+            setQ(code);
+            return code;
+          }}
+          onClose={() => setFinding(false)}
+        />
+      )}
       {fromList && (
         <StarterPackSheet
           types={shopTypesOf({ shopTypes })}
@@ -165,6 +177,11 @@ function ProductSheet({ product, from, onClose }: { product: Product; from: HTML
   const [p, setP] = useState<Product>(structuredClone(product));
   const [aliasText, setAliasText] = useState(product.aliases.filter((a) => a !== product.kn).join(", "));
   const [scanFor, setScanFor] = useState<number | null>(null);
+  // the shop's own words for it (sayItem.ts): kept before, and said just now
+  const [said, setSaid] = useState<Said[]>(() => (product.said ?? []).map((word) => ({ word, heard: word })));
+  const [saying, setSaying] = useState(false);
+  const all = useStore((s) => s.products);
+  const others = useMemo(() => all.filter((x) => x.id !== product.id && x.id !== PARCEL_ID), [all, product.id]);
 
   const setVariant = (i: number, patch: Partial<Variant>) =>
     setP((cur) => ({ ...cur, variants: cur.variants?.map((v, j) => (j === i ? { ...v, ...patch } : v)) }));
@@ -174,8 +191,15 @@ function ProductSheet({ product, from, onClose }: { product: Product; from: HTML
     (p.type === "loose" ? (p.price ?? 0) > 0 : (p.variants?.length ?? 0) > 0 && p.variants!.every((v) => v.label.trim() && v.price > 0));
 
   const save = () => {
-    const aliases = [p.kn, ...aliasText.split(",").map((a) => a.trim())].filter(Boolean);
+    const words = said.map((s) => s.word);
+    // a word taken off here is no longer one of its names
+    const gone = new Set((product.said ?? []).filter((w) => !words.includes(w)));
+    const typed = aliasText.split(",").map((a) => a.trim()).filter((a) => !gone.has(a));
+    const aliases = [...new Set([p.kn.trim(), ...typed, ...words])].filter(Boolean);
     const cleanP: Product = { ...p, name: p.name.trim() || p.kn.trim(), kn: p.kn.trim(), aliases };
+    if (words.length) cleanP.said = words;
+    else delete cleanP.said;
+    if (getState().settings.saveAudio) for (const s of said) if (s.clip) void saveAudioClip(clipText(s, cleanP.kn), s.clip).catch(() => {});
     if (cleanP.type === "loose") {
       delete cleanP.variants;
       delete cleanP.defaultVariantId;
@@ -212,10 +236,13 @@ function ProductSheet({ product, from, onClose }: { product: Product; from: HTML
 
   return (
     <Sheet title={exists ? "Edit item" : "New item"} onClose={onClose} from={from}>
-      <label className="lbl">Kannada name · ಕನ್ನಡ ಹೆಸರು</label>
+      <label className="lbl">Kannada name</label>
       <input className="field" value={p.kn} onChange={(e) => setP({ ...p, kn: e.target.value })} placeholder="ಸಕ್ಕರೆ" />
       <label className="lbl">English name</label>
       <input className="field" value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} placeholder="Sugar" />
+      {(p.name.trim() || p.kn.trim()) && (
+        <SaidWords words={said.map((s) => s.word)} onSay={() => setSaying(true)} onRemove={(w) => setSaid((c) => c.filter((s) => s.word !== w))} />
+      )}
 
       <label className="lbl">Type</label>
       <Segmented<Product["type"]>
@@ -242,18 +269,18 @@ function ProductSheet({ product, from, onClose }: { product: Product; from: HTML
         </div>
       ) : (
         <div className="stack" style={{ marginTop: 10 }}>
-          <div className="small muted">Pack sizes — e.g. coffee 250 g and 500 g. Size in grams or ml (0 if none). Scan each pack's barcode once.</div>
+          <div className="small muted">Pack sizes, like coffee 250 g and 500 g. Size in grams or ml (0 if none). Scan each pack's barcode once.</div>
           {p.variants?.map((v, i) => (
             <div key={v.id} className="card" style={{ padding: 10 }}>
-              <div className="row">
-                <input className="field" value={v.label} placeholder="250 g" onChange={(e) => setVariant(i, { label: e.target.value })} />
-                <input className="field" inputMode="numeric" value={v.size || ""} placeholder="size" style={{ width: 76 }} onChange={(e) => setVariant(i, { size: parseFloat(e.target.value) || 0 })} />
-                <input className="field" inputMode="decimal" value={v.price || ""} placeholder="₹" style={{ width: 76 }} onChange={(e) => setVariant(i, { price: parseFloat(e.target.value) || 0 })} />
+              <div className="row pack-size">
+                <input className="field wide" value={v.label} placeholder="250 g" onChange={(e) => setVariant(i, { label: e.target.value })} />
+                <input className="field" inputMode="numeric" value={v.size || ""} placeholder="size" onChange={(e) => setVariant(i, { size: parseFloat(e.target.value) || 0 })} />
+                <input className="field" inputMode="decimal" value={v.price || ""} placeholder="₹" onChange={(e) => setVariant(i, { price: parseFloat(e.target.value) || 0 })} />
                 <button className="icon-btn" onClick={() => setP({ ...p, variants: p.variants?.filter((_, j) => j !== i) })} aria-label="Remove size">✕</button>
               </div>
               <div className="row" style={{ marginTop: 8 }}>
                 <input className="field" inputMode="numeric" value={v.barcode ?? ""} placeholder="Barcode (scan or type)" onChange={(e) => setVariant(i, { barcode: e.target.value.trim() || undefined })} />
-                <button className="btn sm" onClick={() => setScanFor(i)}>▮▯▮ Scan</button>
+                <button className="btn sm" onClick={() => setScanFor(i)}><Icon.scan /> Scan</button>
               </div>
             </div>
           ))}
@@ -264,8 +291,8 @@ function ProductSheet({ product, from, onClose }: { product: Product; from: HTML
       )}
 
       {/* rare options, folded away (Hick's law): other spoken names, default pack size */}
-      <More label="More · other names, default size">
-        <label className="lbl" style={{ margin: "0 2px" }}>Other names people say (comma separated) — learned names appear here too</label>
+      <More label="Other names, default size">
+        <label className="lbl" style={{ margin: "0 2px" }}>Other names people say (comma between them). Names Opeska learns appear here too.</label>
         <textarea className="field" rows={2} value={aliasText} onChange={(e) => setAliasText(e.target.value)} placeholder="sakkare, cheeni" />
         {p.type === "packed" && (p.variants?.length ?? 0) > 1 && (
           <>
@@ -287,6 +314,18 @@ function ProductSheet({ product, from, onClose }: { product: Product; from: HTML
         <button className="btn primary grow" disabled={!valid} onClick={save}>Save</button>
       </div>
 
+      {saying && (
+        <SaySheet
+          name={p.name.trim() || p.kn.trim()}
+          unit={p.type === "loose" ? p.unit : undefined}
+          others={others}
+          onSaid={(s) => {
+            setSaid((c) => [...c.filter((x) => x.word !== s.word), s]);
+            setSaying(false);
+          }}
+          onClose={() => setSaying(false)}
+        />
+      )}
       {scanFor !== null && (
         <Scanner
           title="Scan this pack's barcode"

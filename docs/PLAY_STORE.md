@@ -12,7 +12,9 @@ Legend: **[Owner]** = only the account owner can do it (identity, payment, keys)
 
 ## 0. Blockers in this app (fix before the first closed test)
 
-1. **Google sign-in will not work in the Android app.** `src/lib/auth.tsx` calls `signInWithPopup()`.
+1. **Google sign-in: code done, setup left.** The Android app now uses Google's own account sheet
+   through `@capacitor-firebase/authentication`. It still needs `google-services.json` and the SHA
+   fingerprints ([steps](MESSAGES.md)). Background: the web version calls `signInWithPopup()`.
    Capacitor runs the app in an Android WebView, and Google blocks its OAuth sign-in page in embedded
    WebViews (`Error 403: disallowed_useragent`) ([Google Developers Blog][oauth-webview]). Popups don't
    work in the WebView either. **Fix:** on Android, use a native sign-in plugin such as
@@ -29,12 +31,11 @@ Legend: **[Owner]** = only the account owner can do it (identity, payment, keys)
    challenge. It may also need `localhost` to stay in Firebase *Authorized domains*. Test it on a
    real phone. The safer fix is the same native plugin (`signInWithPhoneNumber()` there uses the native
    SDK and Play Integrity instead of web reCAPTCHA), which also needs the SHA fingerprints above.
-3. **No account deletion.** Opeska lets users create a Firebase account (Google or phone sign-in) but
-   only offers "Sign out". Google Play requires apps that let users create accounts to offer (a)
+3. **Account deletion: done, page to publish.** Settings → Account → "Delete my account and online
+   backup", and the web page `public/delete-account.html` (fill in the contact email; its address goes
+   in the Data safety form). Google Play requires apps that let users create accounts to offer (a)
    a way **inside the app** to request deletion of the account and its data, and (b) a **web page**
    where people can request deletion even after uninstalling ([Play account deletion][acct-del]).
-   **Fix:** add "Delete account" in Settings (Firebase `deleteUser()`, which may need a fresh
-   sign-in first), and publish a small web page that explains how to request deletion.
 4. **Privacy policy URL.** Play needs a public privacy-policy URL in the listing, and it should also be
    linked inside the app (Settings). Draft: [`docs/privacy-policy.md`](privacy-policy.md). Host it on
    the existing Cloudflare site, for example `/privacy`.
@@ -66,15 +67,14 @@ Legend: **[Owner]** = only the account owner can do it (identity, payment, keys)
 Play uses **Play App Signing**: Google keeps the key that signs the app users download, and you sign
 your uploads with an **upload key** that only you keep.
 
-- [ ] Generate the upload key once, on your own PC (JDK `keytool`; Android Studio's JBR includes it):
+- [ ] Generate the upload key once, on your own PC. It goes to `opeska-keys` in your user folder, and
+      release builds are then signed by themselves:
 
   ```powershell
-  keytool -genkeypair -v -keystore lekka-upload.jks -alias upload `
-    -keyalg RSA -keysize 2048 -validity 10000
+  powershell -ExecutionPolicy Bypass -File scripts\make-upload-key.ps1
   ```
 
-- [ ] Store `lekka-upload.jks` and its passwords **outside the repo** (password manager plus an offline
-      backup). Never commit them. If you lose the upload key you can ask Google to reset it, but you
+- [ ] Back up the `opeska-keys` folder (password manager plus an offline copy). Never commit them. If you lose the upload key you can ask Google to reset it, but you
       can't upload updates until that's done.
 - [ ] On the first upload, accept Play App Signing (Google generates the app signing key).
 - [ ] Copy both SHA-1/SHA-256 fingerprints (upload key and app signing key) into Firebase (blocker 1).
@@ -87,19 +87,12 @@ Play only accepts Android App Bundles (`.aab`) for new apps.
 npm run build                 # Vite → dist/
 npx cap sync android          # copy dist/ + plugins into android/
 
-# Option A: Capacitor CLI signs for you
-npx cap build android --androidreleasetype AAB `
-  --keystorepath C:\keys\lekka-upload.jks --keystorealias upload `
-  --keystorepass <store-password> --keystorealiaspass <key-password>
-
-# Option B: Gradle (needs a signingConfig in android/app/build.gradle that reads
-# a keystore.properties file kept out of git)
 cd android; .\gradlew.bat bundleRelease
 # → android\app\build\outputs\bundle\release\app-release.aab
 ```
 
-- [ ] Increase **`versionCode`** (currently 1) in `android/app/build.gradle` for **every** upload. Bump
-      `versionName` ("1.0") so people can see which version they have.
+- [ ] Raise the version for **every** upload: `npm version patch --no-git-tag-version` (1.0.0 → 1.0.1).
+      `versionCode` and `versionName` both come from `package.json`.
 - [ ] Before uploading, install a release build on a real phone and test it: voice billing, camera
       scan, sign-in, SMS/WhatsApp share, and keeping data after an update.
 - [ ] **Target SDK:** since **31 Aug 2026**, new apps and updates must target **Android 16 (API 36)**
@@ -121,7 +114,7 @@ Assets ([Play listing assets][assets]):
 | App icon | 512×512, 32-bit PNG with alpha, ≤1 MB | `assets/play-store-icon-512.png` (done) |
 | Feature graphic | 1024×500, JPEG or 24-bit PNG (no alpha) | `assets/play-feature-graphic-1024x500.png` (draft; ask a Kannada speaker to check the tagline) |
 | Phone screenshots | 2–8, each side 320–3840 px, 9:16; **at least 4 at ≥1080×1920** to be eligible for recommendations | **To do** |
-| Privacy policy URL | public page | **To do** (draft in `docs/privacy-policy.md`) |
+| Privacy policy URL | public page | Page made at `/privacy.html` from `docs/privacy-policy.md`; set `VITE_SUPPORT_EMAIL` and `VITE_DEVELOPER_NAME`, then publish the website |
 | Contact email | shown publicly | **To do** |
 
 Suggested screenshots (portrait, 1080×1920 or larger, from a real phone or an emulator, in Kannada UI
@@ -188,7 +181,8 @@ Manage translations*, language **Kannada – kn-IN**).
       location: No. You should get the lowest rating (Everyone / 3+).
 - [ ] **Data safety:** see section 7.
 - [ ] **Financial features declaration:** every app has to fill this in, even with no financial
-      features ([financial features][fin-decl]). Opeska keeps bills and khata and can make UPI
+      features ([financial features][fin-decl]). Opeska sells its own Pro plan and message
+      packs only through Google Play Billing. It keeps bills and khata and can make UPI
       payment links/QR codes, but it doesn't move money, lend or process payments. The owner should
       read the options and decide (probably "none of these" / not a financial-services app).
 - [ ] Government app: No. News app: No. Health app: No. COVID: No.
@@ -220,7 +214,7 @@ is not "sharing". **Ephemeral** means kept in memory only and thrown away after 
 - Is all collected data encrypted in transit? **Yes.** Firebase, Google speech and Open Food Facts
   use HTTPS. The Capacitor config blocks mixed content, so a shop speech server must be reached over
   HTTPS/WSS. Confirm that it is.
-- Do you provide a way for users to request deletion? **Yes, once blocker 3 is fixed.**
+- Do you provide a way for users to request deletion? **Yes**, in the app and at `/delete-account.html`.
 
 **Data types**
 
@@ -229,6 +223,7 @@ is not "sharing". **Ephemeral** means kept in memory only and thrown away after 
 | Personal info → **Phone number** | Phone-OTP sign-in (Firebase Auth) | Yes | No (Firebase = service provider) | Optional | No | Account management |
 | Personal info → **Email address**, **Name** | Google sign-in (Firebase Auth) | Yes | No | Optional | No | Account management |
 | Personal info → **User IDs** | Firebase user ID | Yes | No | Optional | No | Account management |
+| Financial info → **Purchase history** | Pro plan and message packs, checked with Google Play (only once plans are on) | Yes | No | Optional | No | App functionality |
 | Audio → **Voice or sound recordings** | Speech sent to the phone's speech recogniser (Google) or the shop's own Opeska speech server | Yes (to be safe) | No | Optional (bills can be typed) | **Yes**, processed in memory | App functionality |
 | Device or other IDs / IP address | Firebase Auth collects IP and user agent to prevent abuse ([Firebase disclosure][fb-disclosure]) | Follow Firebase's guidance | No | Optional | No | Fraud prevention, security; Account management |
 | Customers' **names and phone numbers**, bills, prices, khata balances | Typed by the shopkeeper; cloud backup when signed in | **Yes** (backup; and with automatic bills the customer's number, shop name, items and amounts go through Opeska's message server) | No (Firebase, Cloudflare, MSG91 and WhatsApp act as service providers; confirm before submitting) | Optional | No | App functionality |

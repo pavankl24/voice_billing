@@ -26,6 +26,7 @@ only signed-in shopkeepers, never sends the same bill twice to a number, and sto
    region policy**, allow only **India**.
 3. **Project settings → Your apps → Add app → Android**, package name `in.lekka.app`. It must be the
    same Firebase project as in `.env`.
+   For "Continue with Google", also turn on **Google** in **Sign-in method** now, before step 5.
 4. Add the **SHA-1 and SHA-256** fingerprints. For the debug build, run this and copy both lines:
 
    ```powershell
@@ -114,12 +115,14 @@ WhatsApp allows messages only to people who **agreed** to get them. Ask the cust
    npx wrangler secret put WHATSAPP_PHONE_ID
    ```
 
-4. Open the address that `deploy` printed with `/health` at the end. It says which of the two are ready.
-5. Put that address in the app's `.env` as `VITE_MESSAGE_URL=https://…` and build the app again.
+4. Open the address that `deploy` printed with `/health` at the end. It says what is ready.
+5. Put that address in the app's `.env` as `VITE_SERVER_URL=https://…` and build the app again.
 6. Send one bill to your own number first.
 
 "Sent" in the app means that the SMS or WhatsApp service accepted the bill. It doesn't prove that the
 customer's phone received it.
+
+Plans and payments use the same server: [PLANS.md](PLANS.md).
 
 ## Not yet confirmed
 

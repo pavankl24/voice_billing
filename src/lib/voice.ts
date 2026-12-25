@@ -12,8 +12,11 @@ type Rec = any;
 export type VoiceStatus = "off" | "listening" | "error";
 
 export interface VoiceCallbacks {
-  /** final text, with up to 3 alternatives from the recogniser; `session` names the recogniser session */
-  onFinal: (alternatives: string[], session?: number) => void;
+  /**
+   * final text, with up to 3 alternatives from the recogniser; `session` names the recogniser
+   * session; `clip` is its sound (only Opeska's own speech server hands it over)
+   */
+  onFinal: (alternatives: string[], session?: number, clip?: Blob) => void;
   /**
    * The interim words have not changed for STABLE_MS: the app may act on them now
    * (earlyCommit.ts) and reconcile when the final words of the same session come.
@@ -106,14 +109,14 @@ export const noSpeechMessage = isIOS
     : "This browser can't turn speech into text. Open Opeska in Chrome for voice. You can type here.";
 
 /** The phone refused Opeska the microphone (the banner then shows how to allow it). */
-export const MIC_BLOCKED_MESSAGE = "Microphone not allowed · tap “Turn on mic”, or see the steps above to allow it.";
+export const MIC_BLOCKED_MESSAGE = "Microphone not allowed. Tap “Turn on mic”, or see the steps above to allow it.";
 
 /** The recogniser exists but doesn't do Kannada (some iPhones). */
 const noKannadaMessage = isNativeApp
-  ? "This phone's speech recogniser has no Kannada. Install or update the Google app, then in Settings → Google → Voice add Kannada (offline speech). Or choose “English (India)” in ⚙ Settings."
+  ? "This phone's speech recogniser has no Kannada. Install or update the Google app, then in Settings → Google → Voice add Kannada (offline speech). Or choose “English (India)” in Settings."
   : isIOS
-    ? "This iPhone can't recognise Kannada speech. In ⚙ Settings choose “English (India)” and speak the same words (akki ardha kg) — Opeska understands them."
-  : "This browser cannot recognise Kannada. Use Chrome on Android, or choose “English (India)” in ⚙ Settings.";
+    ? "This iPhone can't recognise Kannada speech. In Settings choose “English (India)” and speak the same words (akki ardha kg): Opeska understands them."
+  : "This browser cannot recognise Kannada. Use Chrome on Android, or choose “English (India)” in Settings.";
 
 // On phones, opening the microphone a second time for the level meter steals it
 // from speech recognition, which then stops after every phrase. So phones use
@@ -132,6 +135,8 @@ export class VoiceEngine {
   private synthetic = 0;
   private speaking = false;
   private running = false;
+  /** Opeska is speaking: nothing is heard until it has finished (its own voice would be billed) */
+  private held = false;
   private lastFinal = "";
   private lastFinalAt = 0;
   private restartTimer: number | undefined;
@@ -229,6 +234,28 @@ export class VoiceEngine {
     this.cb.onStatus("off");
   }
 
+  /** Don't listen for a moment (Opeska speaks). The mic stays "on" for the shopkeeper; resume() goes on. */
+  pause() {
+    if (this.held) return;
+    this.held = true;
+    clearTimeout(this.restartTimer);
+    const rec = this.rec;
+    this.rec = null;
+    this.running = false;
+    this.speaking = false;
+    try {
+      rec?.abort();
+    } catch {
+      /* already gone */
+    }
+  }
+
+  resume() {
+    if (!this.held) return;
+    this.held = false;
+    if (this.want && !this.running) this.spawn();
+  }
+
   /** 0..1 microphone loudness for the animation */
   level(): number {
     if (this.analyser && this.buf) {
@@ -250,17 +277,19 @@ export class VoiceEngine {
   }
 
   /** Pass on a finished phrase once (Android sometimes delivers the same one twice). */
-  private deliver(alts: string[], session?: number) {
+  private deliver(alts: string[], session?: number, clip?: Blob) {
+    if (this.held) return;
     const first = alts[0] ?? "";
     const now = Date.now();
     if (!first || (first === this.lastFinal && now - this.lastFinalAt < 2500)) return;
     this.lastFinal = first;
     this.lastFinalAt = now;
     this.note(`heard: ${first}`);
-    this.cb.onFinal(alts.filter(Boolean), session);
+    this.cb.onFinal(alts.filter(Boolean), session, clip);
   }
 
   private spawn() {
+    if (this.held) return; // resume() starts it
     const kind = engineKind;
     const SR = recogniserClass();
     const rec: Rec = new SR();
@@ -316,7 +345,7 @@ export class VoiceEngine {
             const early = stableSent && lastChangeAt ? ` · steady words ${Date.now() - lastChangeAt - STABLE_MS} ms before it` : "";
             if (after !== undefined) this.timing(`final ${after} ms after speech ended${early}`);
           }
-          this.deliver(alts, session);
+          this.deliver(alts, session, e.clip);
         } else interim += r[0].transcript;
       }
       const prev = unconfirmed;
@@ -382,7 +411,7 @@ export class VoiceEngine {
                 : isBrave
                 ? BRAVE_MESSAGE
                 : typeof navigator !== "undefined" && navigator.onLine === false
-                  ? "No internet — Kannada voice needs internet. Type or scan meanwhile."
+                  ? "No internet. Kannada voice needs it. Type or scan meanwhile."
                   : "Can't reach the speech service right now. Type or scan meanwhile; voice comes back by itself.",
           );
         }

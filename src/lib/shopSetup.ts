@@ -1,8 +1,8 @@
 // Setting up a shop from the ready lists (shop-type packs), and the prices that
 // come after: items picked from a list arrive without a price (there is no price
 // list to copy from: every shop sets its own), and still work while billing.
-import { SHOP_TYPES, type PackItem, type ShopType } from "../data/packs";
-import type { CatalogItem } from "../data/masterCatalog";
+import { loadPack, SHOP_TYPES, type PackItem, type ShopType } from "../data/packs";
+import { MASTER_CATALOG, type CatalogItem } from "../data/masterCatalog";
 import { addItem, findProduct, setPrice, startSession, updateLine } from "./billing";
 import { STARTER_CATALOG } from "./catalog";
 import { inShop, searchItems, searchShop, sizeFromLabel, spokenName } from "./catalogSearch";
@@ -203,4 +203,36 @@ export function suggestNewItem<T extends CatalogItem>(text: string, pool: readon
   if (searchShop(text, products, 1).length) return undefined;
   const hit = searchItems(text, pool, { limit: 1, min, skip: (c) => inShop(c, products) })[0];
   return hit?.item;
+}
+
+export type PoolItem = CatalogItem & Partial<PackItem>;
+const pools = new Map<string, Promise<PoolItem[]>>();
+
+/** The shop's ready lists plus the common-items list, each item once. */
+export function loadPool(types: ShopType[]): Promise<PoolItem[]> {
+  const k = types.join();
+  let p = pools.get(k);
+  if (!p) {
+    p = Promise.all(types.map((t) => loadPack(t).catch(() => [] as PackItem[]))).then((packs) => {
+      const byId = new Map<string, PoolItem>();
+      for (const c of [...packs.flat(), ...MASTER_CATALOG]) if (!byId.has(c.id)) byId.set(c.id, c);
+      return [...byId.values()];
+    });
+    pools.set(k, p);
+  }
+  return p;
+}
+
+/**
+ * Ready-list items the shop hasn't ticked, as products without a price, for a second reading of a
+ * sentence the shop's own list doesn't explain. None whose name the shop already uses for something else.
+ */
+export function unticked(pool: readonly PoolItem[], products: Product[]): { item: PoolItem; product: Product }[] {
+  const names = (p: Product) => [p.kn, p.name, ...p.aliases].map((n) => keyWords(n).join("")).filter(Boolean);
+  const used = new Set(products.flatMap(names));
+  const ids = new Set(products.map((p) => p.id));
+  return pool
+    .filter((c) => !inShop(c, products))
+    .map((item) => ({ item, product: packItemToProduct(item) }))
+    .filter(({ product }) => !ids.has(product.id) && !names(product).some((n) => used.has(n)));
 }

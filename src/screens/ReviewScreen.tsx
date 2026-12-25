@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { bump, calm, pulse, useCalm } from "../components/feel";
-import { CheckDraw, IconSwap, More, Scramble } from "../components/fx";
-import { burstRewards, ProgressButton, RollingNumber, Segmented } from "../components/motion";
+import { CheckDraw, IconSwap, More } from "../components/fx";
+import { haptic, ProgressButton, RollingNumber, Segmented } from "../components/motion";
 import { Icon, Sheet, Toggle } from "../components/ui";
 import { useAuth } from "../lib/auth";
 import { billText, billTotal, findProduct, money, qtyText, saveBill, setStatus, smsText } from "../lib/billing";
@@ -9,7 +8,10 @@ import { keyWords, similarity } from "../lib/kannada";
 import { customerBalance, getState, setState, uid, updateSettings, useStore } from "../lib/store";
 import type { Bill, Payments } from "../lib/types";
 import { indianMobile } from "../lib/phone";
-import { channelsOf, messagesReady, resultText, sendBill, sendsItself, stillToSend, type Results } from "../lib/sendBill";
+import { sendPhoneSms } from "../lib/phoneSms";
+import { channelsOf, resultText, sendBill, sendsBySim, sendsItself, stillToSend, type Results } from "../lib/sendBill";
+import { canSendMessages, refreshPlan, usePlan } from "../lib/plan";
+import { serverReady } from "../lib/server";
 import { isValidUpiId, smsLink, upiLink, upiQr, whatsappLink } from "../lib/upi";
 import { lineNeedsPrice } from "../lib/shopSetup";
 import { onVoicePayment, toast } from "../lib/voiceController";
@@ -65,8 +67,9 @@ export default function ReviewScreen({ onSaved }: { onSaved: (b: Bill) => void }
   // voice: "cash" · "UPI" · "Ramesh khatege haaku" · "saavira cash baaki Ramesh khatege"
   useEffect(
     () =>
-      onVoicePayment(({ method, amount, name }) => {
-        setMode(method);
+      onVoicePayment(({ method, amount, name, amountOnly }) => {
+        // only the money was said: UPI stays UPI
+        setMode((m) => (amountOnly && m === "upi" ? m : method));
         setReceived(amount !== undefined ? String(amount) : "");
         const t = billTotal(getState().session.lines);
         const owes = method === "credit" || (amount !== undefined && amount < t);
@@ -106,13 +109,13 @@ export default function ReviewScreen({ onSaved }: { onSaved: (b: Bill) => void }
     <div className="screen review">
       <div className="row" style={{ marginBottom: 6 }}>
         <button className="icon-btn" onClick={() => setStatus("active")} aria-label="Back to bill"><Icon.back /></button>
-        <div className="grow muted" style={{ fontWeight: 600 }}>{lines.length} items · back to edit</div>
-        {settings.practice && <span className="badge">PRACTICE</span>}
+        <div className="grow muted" style={{ fontWeight: 600 }}>{lines.length === 1 ? "1 item" : `${lines.length} items`}</div>
+        {settings.practice && <span className="badge">Practice</span>}
       </div>
 
       <div className="card total-hero">
-        <div className="muted" style={{ fontWeight: 600 }}>Total · ಒಟ್ಟು</div>
-        <div className="huge"><RollingNumber value={total} format={money} from={0} /></div>
+        <div className="muted" style={{ fontWeight: 600 }}>Total</div>
+        <div className="huge"><RollingNumber value={total} format={money} /></div>
         <div className="small muted" style={{ marginTop: 6 }}>
           Say “cash”, “UPI”, “Ramesh khatege haaku” or “saavira cash, baaki Ramesh khatege”
         </div>
@@ -121,26 +124,26 @@ export default function ReviewScreen({ onSaved }: { onSaved: (b: Bill) => void }
       {noPrice.length > 0 && (
         <div className="note warn no-price-note" role="alert">
           <b>{noPrice.length === 1 ? "1 item has" : `${noPrice.length} items have`} no price</b> and count as ₹0:{" "}
-          {noPrice.map((l) => products.find((p) => p.id === l.productId)?.kn).filter(Boolean).join(", ")}.{" "}
+          {noPrice.map((l) => products.find((p) => p.id === l.productId)).map((p) => p?.kn || p?.name).filter(Boolean).join(", ")}.{" "}
           <button type="button" className="link-btn" onClick={() => setStatus("active")}>Go back and tap “price?”</button>
         </div>
       )}
 
-      <div className="section-title">Payment · ಪಾವತಿ</div>
+      <div className="section-title">Payment</div>
       <Segmented<Mode>
         className="pay-seg"
         label="Payment method"
         value={mode === "split" ? undefined : mode}
         onChange={choose}
         options={[
-          { value: "cash", aria: "Cash", label: <><span className="ico" aria-hidden>💵</span>Cash<small>ನಗದು</small></> },
-          { value: "upi", aria: "UPI", label: <><span className="ico" aria-hidden>📱</span>UPI<small>ಯುಪಿಐ</small></> },
-          { value: "credit", aria: "Khata", label: <><span className="ico" aria-hidden>📒</span>Khata<small>ಸಾಲ</small></> },
+          { value: "cash", aria: "Cash", label: <>Cash</> },
+          { value: "upi", aria: "UPI", label: <>UPI</> },
+          { value: "credit", aria: "Khata", label: <>Khata</> },
         ]}
       />
       {(mode === "cash" || mode === "upi") && (
         <div className="card" style={{ marginTop: 10 }}>
-          <label className="lbl" style={{ marginTop: 0 }}>Amount received · ಪಡೆದ ಹಣ</label>
+          <label className="lbl" style={{ marginTop: 0 }}>Amount received</label>
           <div className="row">
             <input
               className="field"
@@ -159,24 +162,24 @@ export default function ReviewScreen({ onSaved }: { onSaved: (b: Bill) => void }
               ))}
             </div>
           )}
-          {change > 0 && <div className="remain good">Give back change · ಚಿಲ್ಲರೆ {money(change)}</div>}
+          {change > 0 && <div className="remain good">Give back change {money(change)}</div>}
           {pay.credit > 0 && (
             <div className="remain owe">
-              {money(pay.credit)} not paid → goes to khata (loan)
+              {money(pay.credit)} not paid. It goes to khata.
             </div>
           )}
         </div>
       )}
 
       <button className={`chip split-chip ${mode === "split" ? "on" : ""}`} aria-pressed={mode === "split"} onClick={() => choose("split")}>
-        ➗ Split: part cash, part UPI, part khata
+        Split between cash, UPI and khata
       </button>
 
       {mode === "split" && (
         <div className="card" style={{ marginTop: 10 }}>
           {(["cash", "upi", "credit"] as const).map((m) => (
             <div className="split-row" key={m}>
-              <span>{m === "cash" ? "💵 Cash" : m === "upi" ? "📱 UPI" : "📒 Khata"}</span>
+              <span>{m === "cash" ? "Cash" : m === "upi" ? "UPI" : "Khata"}</span>
               <div className="row">
                 <input
                   className="field"
@@ -192,7 +195,7 @@ export default function ReviewScreen({ onSaved }: { onSaved: (b: Bill) => void }
             </div>
           ))}
           <div className={`remain ${Math.abs(remaining) < 0.01 ? "good" : "bad"}`}>
-            {Math.abs(remaining) < 0.01 ? "Adds up ✓" : remaining > 0 ? `${money(remaining)} still to pay` : `${money(-remaining)} too much`}
+            {Math.abs(remaining) < 0.01 ? "Adds up" : remaining > 0 ? `${money(remaining)} still to pay` : `${money(-remaining)} too much`}
           </div>
         </div>
       )}
@@ -201,11 +204,11 @@ export default function ReviewScreen({ onSaved }: { onSaved: (b: Bill) => void }
         <div className="card" style={{ marginTop: 10 }}>
           <div className="row">
             <div className="grow">
-              <div className="small muted">Khata (loan) for</div>
+              <div className="small muted">Khata of</div>
               <div style={{ fontWeight: 700, fontSize: 18 }}>{customer ? customer.name : "Choose customer"}</div>
               {customer && (
                 <div className="small muted">
-                  Owes now {money(customerBalance(getState(), customer.id))} → after {money(customerBalance(getState(), customer.id) + pay.credit)}
+                  Owes {money(customerBalance(getState(), customer.id))} now, {money(customerBalance(getState(), customer.id) + pay.credit)} after this bill
                 </div>
               )}
             </div>
@@ -244,7 +247,7 @@ export default function ReviewScreen({ onSaved }: { onSaved: (b: Bill) => void }
             const p = findProduct(getState(), l.productId);
             return (
               <div key={l.id} className="row small">
-                <div className="grow">{p?.kn} <span className="muted">{qtyText(l, p)}</span></div>
+                <div className="grow">{p?.kn || p?.name} <span className="muted">{qtyText(l, p)}</span></div>
                 <b>{money(l.amount)}</b>
               </div>
             );
@@ -252,24 +255,20 @@ export default function ReviewScreen({ onSaved }: { onSaved: (b: Bill) => void }
         </div>
       </details>
 
+      <div className="save-bar">
       <ProgressButton
         className="btn ok block save-btn"
         disabled={!canSave}
         minBusyMs={0}
         doneMs={340}
-        doneLabel={`Saved · ${money(total)}`}
+        doneLabel="Saved"
         onRun={() => true}
-        onSuccess={(el) => {
-          // pulse to confirm, calmer as the day goes on: the first saves get the full
-          // reward burst, then a short pulse, then just the drawn check (and the buzz)
-          const k = calm("save", { daily: true, fresh: 3, settled: 15 }, bump("save"));
-          if (k >= 1) burstRewards(el);
-          pulse(el, k);
-        }}
+        onSuccess={() => haptic([12, 40, 18])}
         onDone={() => save()}
       >
-        {needCustomer ? "Choose khata customer" : `Save bill · ${money(total)}`}
+        {needCustomer ? "Choose khata customer" : `Save bill of ${money(total)}`}
       </ProgressButton>
+      </div>
 
       {pickCustomer && (
         <CustomerPicker
@@ -305,7 +304,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
-export function CustomerPicker({ onPick, onClose, initialName = "", title = "Khata customer · ಗ್ರಾಹಕ" }: { onPick: (id: string) => void; onClose: () => void; initialName?: string; title?: string }) {
+export function CustomerPicker({ onPick, onClose, initialName = "", title = "Khata customer" }: { onPick: (id: string) => void; onClose: () => void; initialName?: string; title?: string }) {
   const customers = useStore((s) => s.customers);
   const state = useStore((s) => s);
   const [q, setQ] = useState(initialName);
@@ -324,7 +323,7 @@ export function CustomerPicker({ onPick, onClose, initialName = "", title = "Kha
   return (
     <Sheet title={title} onClose={onClose}>
       <div className="stack">
-        <input className="field" placeholder="Name · ಹೆಸರು" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+        <input className="field" placeholder="Name" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
         {list.map((c) => (
           <button key={c.id} className="list-item" onClick={() => onPick(c.id)}>
             <div className="grow">
@@ -354,12 +353,14 @@ export function DoneSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
   const customer = state.customers.find((c) => c.id === bill.customerId);
   const [phone, setPhone] = useState(customer?.phone ?? "");
   const digits = phone.replace(/\D/g, "");
-  // the headline scrambles in while saving is new; once routine it just appears
-  const fresh = useCalm("save", { daily: true, fresh: 4, settled: 15 }) >= 0.6;
   const okPhone = digits.length >= 10;
   const { user } = useAuth();
-  // Opeska can send it by itself: message server set up, signed in, and SMS or WhatsApp on
-  const direct = messagesReady && user?.via !== "demo" && !bill.practice && channelsOf(state).length > 0;
+  const plan = usePlan();
+  const [direct] = useState(() => // decided once: using the last message must not change this sheet
+    // Opeska can send it by itself: server set up, signed in, messages left, and SMS or WhatsApp on
+    serverReady && canSendMessages(plan) && Boolean(user) && user?.via !== "demo" && !bill.practice && channelsOf(state).length > 0);
+  /** the SMS goes from this phone's SIM, without opening the SMS app */
+  const bySim = !direct && Boolean(state.settings.phoneSms) && !bill.practice;
   const [sending, setSending] = useState(false);
   const [results, setResults] = useState<Results>({});
   const [sent, setSent] = useState<{ ok: boolean; text: string } | null>(null);
@@ -376,7 +377,7 @@ export function DoneSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
     setSending(true);
     setSent(null);
     rememberPhone();
-    const result = await sendBill(bill, state, phone, left).then(
+    const result = await (bySim ? sendPhoneSms(indianMobile(phone)!, smsText(bill, state)).then((): Results => ({ sms: "sent" })) : sendBill(bill, state, phone, left)).then(
       (r) => {
         const all = { ...results, ...r };
         setResults(all);
@@ -386,11 +387,12 @@ export function DoneSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
     );
     setSent(result);
     setSending(false);
+    if (direct && plan?.on && user) void refreshPlan(user.uid); // messages left
     // the sheet may be closed by now: say it there too when the bill didn't go
     if (!result.ok) toast({ kind: "warn", text: `Bill for ${customer?.name ?? phone}: ${result.text}` });
   };
   useEffect(() => {
-    if (!direct || !sendsItself(bill, customer) || autoSent.has(bill.id)) return;
+    if (!(bySim ? sendsBySim(bill, customer) : direct && sendsItself(bill, customer)) || autoSent.has(bill.id)) return;
     autoSent.add(bill.id);
     void send();
   }, []);
@@ -399,30 +401,30 @@ export function DoneSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
     <Sheet onClose={onClose}>
       <div className="done-head">
         <div className="done-badge" aria-hidden><CheckDraw size={72} /></div>
-        <div className="huge"><RollingNumber value={bill.total} format={money} from={0} /></div>
+        <div className="huge"><RollingNumber value={bill.total} format={money} /></div>
         <div className="muted done-title">
-          <Scramble text={bill.practice ? "Practice bill (not saved)" : "Bill saved"} off={!fresh} />
+          {bill.practice ? "Practice bill (not saved)" : "Bill saved"}
         </div>
         {bill.payments.credit > 0 && customer && (
           <div className="small" style={{ color: "var(--warn)", marginTop: 4 }}>{money(bill.payments.credit)} added to {customer.name}'s khata</div>
         )}
       </div>
       <div className="stack">
-        <label className="lbl" style={{ margin: 0 }}>Send the bill to the customer? (optional)</label>
-        <input className="field" inputMode="tel" placeholder="Customer mobile number" value={phone} disabled={sending} onChange={(e) => {
+        <label className="lbl" style={{ margin: 0 }}>{sent?.ok ? "Bill sent to" : "Customer's mobile number"}</label>
+        <input className="field" inputMode="tel" placeholder="10-digit number" value={phone} disabled={sending} onChange={(e) => {
           setPhone(e.target.value);
           setResults({}); // another number: nothing has gone to it yet
           setSent(null);
         }} />
-        {direct && (
+        {(direct || bySim) && (
           <>
-            <button type="button" className="btn ok block" disabled={sending || !left.length || !indianMobile(phone)} onClick={() => void send()}>
-              {sending ? "Sending…" : sent?.ok ? "✓ Bill sent" : "Send bill · ಬಿಲ್ ಕಳುಹಿಸಿ"}
+            <button type="button" className="btn ok block" disabled={sending || Boolean(sent?.ok) || (direct && !left.length) || !indianMobile(phone)} onClick={() => void send()}>
+              {sending ? "Sending…" : sent?.ok ? "Bill sent" : bySim ? "Send bill by SMS" : "Send bill"}
             </button>
             {sent && <div className={`note ${sent.ok ? "" : "warn"}`} role="status">{sent.text}{!sent.ok && <div className="small">You can also send it from your own phone, below.</div>}</div>}
             {customer && (
               <Toggle
-                on={Boolean(customer.autoBill)}
+                on={bySim ? customer.autoBill !== false : Boolean(customer.autoBill)}
                 onChange={(v) => {
                   rememberPhone();
                   setState((s) => ({ ...s, customers: s.customers.map((c) => (c.id === customer.id ? { ...c, autoBill: v } : c)) }));
@@ -433,14 +435,17 @@ export function DoneSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
             )}
           </>
         )}
+        {!direct && serverReady && customer?.autoBill && !canSendMessages(plan) && !bill.practice && (
+          <div className="note warn">No messages left, so {customer.name}'s bill didn't go by itself. Buy more in Settings → your plan, or send it below.</div>
+        )}
         {(!direct || (sent && !sent.ok)) && <div className="row">
-          <a
+          {!bySim && <a
             className={`btn grow ${okPhone ? "" : "disabled-link"}`}
             href={okPhone ? smsLink(smsText(bill, state), phone) : undefined}
             onClick={rememberPhone}
           >
-            💬 SMS
-          </a>
+            SMS
+          </a>}
           <a
             className="btn grow wa"
             href={whatsappLink(billText(bill, state), phone)}
@@ -448,13 +453,13 @@ export function DoneSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
             rel="noreferrer"
             onClick={rememberPhone}
           >
-            WhatsApp
+            {bySim ? "Send on WhatsApp too" : "WhatsApp"}
           </a>
         </div>}
         <button className="btn primary block next-bill" onClick={onClose}>Next bill</button>
-        <More label="More · print, how SMS works">
-          <div className="small muted">{direct ? "Opeska sends the bill from its own number. A bill is never sent twice to the same number." : "SMS works on every phone, even without WhatsApp. Your phone's SMS app opens with the bill ready; you press send."}</div>
-          <button className="btn block" onClick={() => printBill(billText(bill, state))}>🖨 Print</button>
+        <More label="Print, how SMS works">
+          <div className="small muted">{direct ? "Opeska sends the bill from its own number. A bill is never sent twice to the same number." : bySim ? "The SMS goes from this phone's SIM. WhatsApp opens with the bill ready, because WhatsApp lets only registered businesses send by themselves." : "SMS works on every phone, even without WhatsApp. Your phone's SMS app opens with the bill ready; you press send."}</div>
+          <button className="btn block" onClick={() => printBill(billText(bill, state))}>Print</button>
         </More>
       </div>
     </Sheet>

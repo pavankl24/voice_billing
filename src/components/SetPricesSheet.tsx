@@ -19,7 +19,7 @@ interface Field {
 
 const count = (n: number) => String(n);
 
-export default function SetPricesSheet({ ids, onClose, title = "Set prices · ಬೆಲೆ ಹಾಕಿ" }: {
+export default function SetPricesSheet({ ids, onClose, title = "Set prices" }: {
   /** the items to price; default: every item of the shop that has no price */
   ids?: string[];
   onClose: () => void;
@@ -71,17 +71,17 @@ export default function SetPricesSheet({ ids, onClose, title = "Set prices · �
     savePrices(prices);
     haptic([12, 30, 18]);
     const n = Object.keys(prices).length;
-    if (n) toast({ kind: "ok", text: `Saved ${n} ${n === 1 ? "price" : "prices"} · ಬೆಲೆ ಉಳಿಸಲಾಗಿದೆ` });
+    if (n) toast({ kind: "ok", text: `Saved ${n} ${n === 1 ? "price" : "prices"}` });
     onClose();
   };
 
   return (
     <Sheet title={title} onClose={onClose} className="full prices-sheet">
       <div className="small muted">
-        Type your selling price. <b>Next</b> on the keyboard moves down. Leave any empty — Opeska asks for it the first time you bill that item.
+        Type your selling price. <b>Next</b> on the keyboard moves down. You can leave some empty. Opeska asks for the price the first time you bill that item.
       </div>
       {rows.length === 0 ? (
-        <div className="empty-card" style={{ marginTop: 12 }}><div>Every item has a price. 👍</div></div>
+        <div className="empty-card" style={{ marginTop: 12 }}><div>Every item has a price.</div></div>
       ) : (
         <div className="stack rows price-rows" ref={box}>
           {rows.map(({ p, fields }) => (
@@ -102,7 +102,7 @@ export default function SetPricesSheet({ ids, onClose, title = "Set prices · �
                         enterKeyHint="next"
                         autoComplete="off"
                         aria-label={`${p.name} ${f.label} price in rupees`}
-                        placeholder={f.current ? String(f.current) : "—"}
+                        placeholder={f.current ? String(f.current) : ""}
                         value={vals[f.key] ?? ""}
                         onChange={(e) => {
                           const v = e.target.value.replace(/[^\d.]/g, "");

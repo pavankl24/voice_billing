@@ -23,13 +23,17 @@ export function actionKey(a: Action): string {
     case "setQty":
       return `${a.type} ${a.item.product.id} ${a.item.variant?.id ?? "-"} ${Math.round(a.item.qty * 1000) / 1000}${a.item.byAmount ? " rs" : ""}`;
     case "remove":
-      return `remove ${a.product.id}`;
+      return `remove ${a.product.id}${a.atoms ? ` ${a.atoms.map((x) => `${x.value}${x.unit ?? ""}`).join(" ")}` : ""}`;
+    case "swap":
+      return `swap ${a.from.id} ${a.item.product.id} ${a.keepQty ? "same" : a.item.qty}`;
     case "setPrice":
       return `setPrice ${a.product.id} ${a.variant?.id ?? "-"} ${a.price}`;
     case "setLastQty":
       return `setLastQty ${a.atoms.map((x) => `${x.value}${x.unit ?? ""}`).join(" ")}`;
     case "changeQty":
-      return `changeQty ${a.product?.id ?? "-"} ${a.sign} ${a.atoms.map((x) => `${x.value}${x.unit ?? ""}${x.portion ?? ""}`).join(" ")}`;
+      return `changeQty ${a.product?.id ?? a.named ?? "-"} ${a.sign} ${a.atoms.map((x) => `${x.value}${x.unit ?? ""}${x.portion ?? ""}`).join(" ")}`;
+    case "removeLast":
+      return `removeLast ${a.lines ?? ""} ${a.atoms.map((x) => `${x.value}${x.unit ?? ""}`).join(" ")}`;
     case "parcel":
       return `parcel ${a.on ? "on" : "off"}`;
     default:

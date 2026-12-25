@@ -1,20 +1,27 @@
 {
   "name": "lekka-voice-billing",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.4",
   "type": "module",
   "scripts": {
     "dev": "vite --host",
     "phone": "vite --mode phone --host",
     "build": "tsc -b && vite build",
+    "build:test": "tsc -b && vite build --mode testapk",
     "preview": "vite preview --host",
     "test": "vitest run",
     "typecheck": "tsc -b"
   },
   "dependencies": {
+    "@capacitor-firebase/app-check": "^9.0.0",
     "@capacitor-firebase/authentication": "^9.0.0",
     "@capacitor/android": "^9.2.0",
+    "@capacitor/app": "^9.0.3",
     "@capacitor/core": "^9.2.0",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/share": "^9.0.3",
+    "@capgo/native-purchases": "^9.0.1",
+    "@fontsource-variable/anek-kannada": "^5.3.1",
     "@zxing/browser": "^0.2.1",
     "@zxing/library": "^0.23.0",
     "firebase": "^13.5.1",

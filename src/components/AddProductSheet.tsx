@@ -2,7 +2,9 @@
 //   1. Say the name ("ಕಡಲೆ ಬೀಜ", "surf excel", "atta") → items it could be:
 //      ones the shop already has, suggestions from the common-items list, and
 //      always "Create new". Tap one (or say its number).
-//   2. Say the price ("nalavattaidu", "ainooru gram eppattu") → "sari" saves.
+//   2. Say it the way the shop says it (SayItem.tsx). Skipped when the name was already
+//      spoken in step 1, unless recordings are kept for training.
+//   3. Say the price ("nalavattaidu", "ainooru gram eppattu") → "sari" saves.
 //   Scan: known barcode → that item; unknown → looked up online → prefilled.
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CatalogItem } from "../data/masterCatalog";
@@ -12,18 +14,21 @@ import { parseItemsCommand, readPriceSpeech } from "../lib/itemsVoice";
 import { hasKannada, keyWords, transliterate } from "../lib/kannada";
 import { isNumberWord, readNumber } from "../lib/numbers";
 import { lookupBarcode } from "../lib/openFoodFacts";
+import { clipText, readSaid, type Said } from "../lib/sayItem";
 import { beep } from "../lib/sound";
 import { getState, setState, uid, useStore } from "../lib/store";
 import type { Product } from "../lib/types";
 import {
   engine, listenNow, onAddSpeech, runItemsCommand, setVoiceContext, stopListening, toast, toggleListening, useVoice, voiceContext,
 } from "../lib/voiceController";
+import { saveAudioClip } from "../ml/learning";
 import BarcodeLink from "./BarcodeLink";
 import MicBanner, { useMicState } from "./MicBanner";
+import SayItem, { SaidWords } from "./SayItem";
 import Scanner from "./Scanner";
 import VoiceOrb, { type OrbMode } from "./VoiceOrb";
 import { Segmented, SkeletonRow } from "./motion";
-import { Icon, Sheet } from "./ui";
+import { Icon, SearchField, Sheet } from "./ui";
 
 interface SizeRow {
   label: string;
@@ -42,6 +47,8 @@ interface Draft {
   catalogId?: string;
   /** scanned but not found anywhere: offer "it's one of my items" */
   barcode?: string;
+  /** the shop's own words for it, said aloud */
+  said: Said[];
 }
 
 const title = (s: string) => s.replace(/\b\w/g, (c) => c.toUpperCase());
@@ -56,6 +63,7 @@ function fromCatalog(c: CatalogItem): Draft {
     price: 0,
     sizes: (c.sizes ?? ["1 pack"]).map((label) => ({ label, price: 0 })),
     catalogId: c.id,
+    said: [],
   };
 }
 
@@ -70,6 +78,7 @@ function fromSpoken(text: string): Draft {
     unit: "kg",
     price: 0,
     sizes: [{ label: "1 pack", price: 0 }],
+    said: [],
   };
 }
 
@@ -101,6 +110,10 @@ export default function AddProductSheet({ onClose, onSaved, onEdit, initialQuery
   const voice = useVoice();
   const [query, setQuery] = useState(initialQuery ?? "");
   const [draft, setDraft] = useState<Draft | null>(null);
+  /** the "say it your way" step is open for the draft */
+  const [saying, setSaying] = useState(false);
+  /** the name being searched was spoken, not typed */
+  const spokenQuery = useRef(false);
   const [scanning, setScanning] = useState(false);
   const [looking, setLooking] = useState<string | null>(null);
   const [linkCode, setLinkCode] = useState<string | null>(null);
@@ -125,6 +138,14 @@ export default function AddProductSheet({ onClose, onSaved, onEdit, initialQuery
     if (mic === "granted") listenNow();
   }, [mic]);
 
+  /** An item was picked (or a new one named): its own-words step comes before the price. */
+  const pick = (d: Draft) => {
+    const r = spokenQuery.current ? readSaid(query, products) : undefined;
+    const said = r?.ok ? [r.said] : [];
+    setDraft({ ...d, said });
+    setSaying(!said.length || getState().settings.saveAudio);
+  };
+
   const save = (d: Draft) => {
     if (!nameOk(d) || !priceOk(d)) {
       toast({ kind: "warn", text: nameOk(d) ? "Add a price first" : "Add a name first" });
@@ -133,7 +154,8 @@ export default function AddProductSheet({ onClose, onSaved, onEdit, initialQuery
     const id = uid();
     const kn = d.kn.trim();
     const name = d.name.trim() || title(transliterate(kn));
-    const aliases = [...new Set([kn, ...d.aliases].map((a) => a.trim()).filter(Boolean))];
+    const said = [...new Set(d.said.map((s) => s.word))];
+    const aliases = [...new Set([kn, ...d.aliases, ...said].map((a) => a.trim()).filter(Boolean))];
     const p: Product =
       d.type === "loose"
         ? { id, name, kn, aliases, type: "loose", unit: d.unit, price: d.price }
@@ -144,6 +166,8 @@ export default function AddProductSheet({ onClose, onSaved, onEdit, initialQuery
               .map((s, i) => ({ id: `${id}-${i}`, label: s.label.trim(), size: sizeFromLabel(s.label), price: s.price, barcode: s.barcode })),
           };
     if (d.catalogId) p.catalogId = d.catalogId;
+    if (said.length) p.said = said;
+    if (getState().settings.saveAudio) for (const s of d.said) if (s.clip) void saveAudioClip(clipText(s, kn), s.clip).catch(() => {});
     // a barcode belongs to one pack only
     const codes = new Set(p.variants?.map((v) => v.barcode).filter(Boolean));
     setState((s) => ({
@@ -159,7 +183,7 @@ export default function AddProductSheet({ onClose, onSaved, onEdit, initialQuery
     }));
     if (getState().settings.beep) beep("ok");
     const what = p.type === "loose" ? `${money(p.price ?? 0)}/${p.unit === "litre" ? "l" : "kg"}` : p.variants!.map((v) => `${v.label} ${money(v.price)}`).join(", ");
-    toast({ kind: "ok", text: `Saved ${kn || name} · ${what}` });
+    toast({ kind: "ok", text: `Saved ${kn || name}, ${what}` });
     onSaved(id);
     setDraft(null);
     setQuery("");
@@ -181,8 +205,8 @@ export default function AddProductSheet({ onClose, onSaved, onEdit, initialQuery
       const all = [...shopHits.map((h) => ({ shop: h.item })), ...catHits.map((h) => ({ cat: h.item }))];
       const hit = all[n - 1];
       if (hit && "shop" in hit && hit.shop) return onEdit(hit.shop);
-      if (hit && "cat" in hit && hit.cat) return setDraft(fromCatalog(hit.cat));
-      if (n === all.length + 1) return setDraft(fromSpoken(query)); // the last row: Create new
+      if (hit && "cat" in hit && hit.cat) return pick(fromCatalog(hit.cat));
+      if (n === all.length + 1) return pick(fromSpoken(query)); // the last row: Create new
     }
     // the name: the alternative that matches something best
     let bestAlt = alts[0];
@@ -194,6 +218,7 @@ export default function AddProductSheet({ onClose, onSaved, onEdit, initialQuery
         bestAlt = a;
       }
     }
+    spokenQuery.current = true;
     setQuery(bestAlt);
   };
 
@@ -224,22 +249,26 @@ export default function AddProductSheet({ onClose, onSaved, onEdit, initialQuery
         // no name yet (barcode not found): the words are the name
         const said = spokenName(alts[0]) || alts[0];
         setDraft({ ...d, name: title(transliterate(said)), kn: hasKannada(said) ? said : d.kn, aliases: [said] });
-      } else toast({ kind: "info", text: `Heard “${alts[0]}” · say the price, e.g. “nalavattaidu”` });
+      } else toast({ kind: "info", text: `Heard “${alts[0]}”. Now say the price, like “nalavattaidu”` });
       return;
     }
     if (ps.save) save(next);
   };
 
   const handler = useRef<(alts: string[]) => void>(() => {});
-  handler.current = (alts) => (draft ? onPriceSpeech(alts, draft) : onFindSpeech(alts));
-  useEffect(() => onAddSpeech((alts) => handler.current(alts)), []);
+  handler.current = (alts) => {
+    if (saying) return; // SayItem is listening
+    if (draft) onPriceSpeech(alts, draft);
+    else onFindSpeech(alts);
+  };
+  useEffect(() => onAddSpeech((h) => handler.current(h.alts)), []);
 
   // ── barcode ──
   const onScan = (code: string) => {
     setScanning(false);
     const hit = findByBarcode(getState(), code);
     if (hit) {
-      toast({ kind: "info", text: `Already in your list: ${hit.product.kn || hit.product.name} · ${hit.variant.label}` });
+      toast({ kind: "info", text: `Already in your list: ${hit.product.kn || hit.product.name}, ${hit.variant.label}` });
       onEdit(hit.product);
       return;
     }
@@ -259,10 +288,12 @@ export default function AddProductSheet({ onClose, onSaved, onEdit, initialQuery
           price: 0,
           sizes: [{ label: found.size ?? "1 pack", price: 0, barcode: code }],
           catalogId: known?.id,
+          said: [],
         });
+        setSaying(true);
       } else {
-        toast({ kind: "info", text: "Not found online · say or type the name" });
-        setDraft({ name: "", kn: "", aliases: [], type: "packed", unit: "kg", price: 0, sizes: [{ label: "1 pack", price: 0, barcode: code }], barcode: code });
+        toast({ kind: "info", text: "Not found online. Say or type the name." });
+        setDraft({ name: "", kn: "", aliases: [], type: "packed", unit: "kg", price: 0, sizes: [{ label: "1 pack", price: 0, barcode: code }], barcode: code, said: [] });
       }
     });
     return `Barcode ${code}`;
@@ -272,8 +303,31 @@ export default function AddProductSheet({ onClose, onSaved, onEdit, initialQuery
   const orbMode: OrbMode = voice.status === "error" ? "error" : listening ? "listening" : "off";
   const heard = voice.interim || (voice.error ?? "");
 
+  if (draft && saying) {
+    const toPrice = () => {
+      setSaying(false);
+      if (mic === "granted") listenNow(); // recording switched the mic off
+    };
+    return (
+      <Sheet title={draft.name || draft.kn} onClose={onClose}>
+        <MicBanner state={mic} setState={setMic} onGranted={listenNow} compact />
+        <SayItem
+          name={draft.name || draft.kn}
+          unit={draft.catalogId && draft.type === "loose" ? draft.unit : undefined}
+          others={products}
+          onSaid={(s) => {
+            setDraft({ ...draft, said: [...draft.said.filter((x) => x.word !== s.word), s] });
+            toPrice();
+          }}
+          onSkip={toPrice}
+          skipLabel={draft.said.length ? "Next: price" : "Skip"}
+        />
+      </Sheet>
+    );
+  }
+
   return (
-    <Sheet title={draft ? "Price · ಬೆಲೆ" : "Add item · ಹೊಸ ಸಾಮಾನು"} onClose={onClose}>
+    <Sheet title={draft ? "Price" : "Add item"} onClose={onClose}>
       <MicBanner state={mic} setState={setMic} onGranted={listenNow} compact />
       <div className="add-voice">
         <VoiceOrb size={draft ? 64 : 92} mode={orbMode} level={() => engine.level()} onTap={toggleListening} />
@@ -281,9 +335,9 @@ export default function AddProductSheet({ onClose, onSaved, onEdit, initialQuery
           {heard ? (
             <b>{heard}</b>
           ) : draft ? (
-            <>Say the price: <b>“nalavattaidu”</b>{draft.type === "packed" && <>, <b>“ainooru gram eppattu”</b></>} · then <b>“sari”</b></>
+            <>Say the price: <b>“nalavattaidu”</b>{draft.type === "packed" && <>, <b>“ainooru gram eppattu”</b></>} then <b>“sari”</b></>
           ) : listening ? (
-            <>Say the item: <b>“kadle beeja”</b>, <b>“ಗೋಧಿ ಹಿಟ್ಟು”</b>, <b>“surf excel”</b></>
+            <>Say the item: <b>“kadle beeja”</b>, <b>“godhi hittu”</b>, <b>“surf excel”</b></>
           ) : (
             <>Tap the mic and say the item name</>
           )}
@@ -292,10 +346,7 @@ export default function AddProductSheet({ onClose, onSaved, onEdit, initialQuery
 
       {!draft ? (
         <>
-          <div className="row">
-            <input className="field" placeholder="Or type the name" value={query} onChange={(e) => setQuery(e.target.value)} />
-            <button className="btn" onClick={() => setScanning(true)} aria-label="Scan barcode"><Icon.scan /> Scan</button>
-          </div>
+          <SearchField value={query} onChange={(v) => { spokenQuery.current = false; setQuery(v); }} placeholder="Or type the item name" onScan={() => setScanning(true)} />
           {looking && (
             <div className="lookup stack" aria-busy="true">
               <div className="small muted" role="status">Looking up barcode {looking}…</div>
@@ -312,26 +363,26 @@ export default function AddProductSheet({ onClose, onSaved, onEdit, initialQuery
                   <span className="pick-n">{i + 1}</span>
                   <div className="grow">
                     <div className="kn">{p.kn || p.name}</div>
-                    <div className="small muted">{p.name} · tap to edit</div>
+                    <div className="small muted">{p.name}, tap to edit</div>
                   </div>
                   <div className="small" style={{ fontWeight: 700 }}>
-                    {p.type === "loose" ? `${money(p.price ?? 0)}/${p.unit === "litre" ? "l" : "kg"}` : p.variants?.map((v) => v.label).join(" · ")}
+                    {p.type === "loose" ? `${money(p.price ?? 0)}/${p.unit === "litre" ? "l" : "kg"}` : p.variants?.map((v) => v.label).join(", ")}
                   </div>
                 </button>
               ))}
               {catHits.length > 0 && <div className="result-group">Suggestions</div>}
               {catHits.map(({ item: c }, i) => (
-                <button key={c.id} className="list-item" onClick={() => setDraft(fromCatalog(c))}>
+                <button key={c.id} className="list-item" onClick={() => pick(fromCatalog(c))}>
                   <span className="pick-n">{shopHits.length + i + 1}</span>
                   <div className="grow">
                     <div className="kn">{c.kn}</div>
-                    <div className="small muted">{c.en} · {c.hi}</div>
+                    <div className="small muted">{c.en}, {c.hi}</div>
                   </div>
-                  <div className="small muted">{c.type === "loose" ? `per ${c.unit}` : c.sizes?.join(" · ")}</div>
+                  <div className="small muted">{c.type === "loose" ? `per ${c.unit}` : c.sizes?.join(", ")}</div>
                 </button>
               ))}
               {newName && (
-                <button className="list-item create" onClick={() => setDraft(fromSpoken(query))}>
+                <button className="list-item create" onClick={() => pick(fromSpoken(query))}>
                   <span className="pick-n">{shopHits.length + catHits.length + 1}</span>
                   <div className="grow">
                     <Icon.plus /> Create new: <b>“{newName}”</b>
@@ -342,7 +393,7 @@ export default function AddProductSheet({ onClose, onSaved, onEdit, initialQuery
           )}
         </>
       ) : (
-        <PriceStep draft={draft} onChange={setDraft} onBack={() => setDraft(null)} onSave={() => save(draft)} onLink={setLinkCode} />
+        <PriceStep draft={draft} onChange={setDraft} onBack={() => setDraft(null)} onSave={() => save(draft)} onLink={setLinkCode} onSay={() => setSaying(true)} />
       )}
 
       {scanning && <Scanner title="Scan the pack" onCode={onScan} onClose={() => setScanning(false)} />}
@@ -353,7 +404,7 @@ export default function AddProductSheet({ onClose, onSaved, onEdit, initialQuery
           onLinked={(pid) => {
             setLinkCode(null);
             setDraft(null);
-            toast({ kind: "ok", text: "Barcode linked ✓" });
+            toast({ kind: "ok", text: "Barcode linked" });
             onSaved(pid);
           }}
         />
@@ -362,20 +413,24 @@ export default function AddProductSheet({ onClose, onSaved, onEdit, initialQuery
   );
 }
 
-function PriceStep({ draft: d, onChange, onBack, onSave, onLink }: {
+function PriceStep({ draft: d, onChange, onBack, onSave, onLink, onSay }: {
   draft: Draft;
   onChange: (d: Draft) => void;
   onBack: () => void;
   onSave: () => void;
   onLink: (code: string) => void;
+  onSay: () => void;
 }) {
   const setSize = (i: number, patch: Partial<SizeRow>) => onChange({ ...d, sizes: d.sizes.map((s, j) => (j === i ? { ...s, ...patch } : s)) });
   return (
     <div className="stack">
       <div className="row">
-        <input className="field" value={d.kn} placeholder="ಕನ್ನಡ ಹೆಸರು" onChange={(e) => onChange({ ...d, kn: e.target.value })} />
+        <input className="field" value={d.kn} placeholder="Kannada name" onChange={(e) => onChange({ ...d, kn: e.target.value })} />
         <input className="field" value={d.name} placeholder="English name" onChange={(e) => onChange({ ...d, name: e.target.value })} />
       </div>
+      {nameOk(d) && (
+        <SaidWords words={d.said.map((s) => s.word)} onSay={onSay} onRemove={(w) => onChange({ ...d, said: d.said.filter((s) => s.word !== w) })} />
+      )}
       <Segmented<Draft["type"]>
         label="Type"
         value={d.type}
@@ -406,7 +461,7 @@ function PriceStep({ draft: d, onChange, onBack, onSave, onLink }: {
           <button className="btn sm" onClick={() => onChange({ ...d, sizes: [...d.sizes, { label: "", price: 0 }] })}><Icon.plus /> Add size</button>
         </>
       )}
-      {d.barcode && <button className="btn sm" onClick={() => onLink(d.barcode!)}>It's an item I already have → link barcode</button>}
+      {d.barcode && <button className="btn sm" onClick={() => onLink(d.barcode!)}>It's an item I already have</button>}
       <div className="row" style={{ marginTop: 6 }}>
         <button className="btn grow" onClick={onBack}>Back</button>
         <button className="btn primary grow" disabled={!priceOk(d) || !nameOk(d)} onClick={onSave}>Save</button>

@@ -2,24 +2,31 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactEle
 import { EarMark } from "./components/Logo";
 import MicBanner, { useMicState } from "./components/MicBanner";
 import { bump, calm, useRubberBand } from "./components/feel";
-import { IconSwap, ToastStack } from "./components/fx";
-import { GlidePill, haptic, LiquidBackdrop, OverflowMenu, Skeleton, SkeletonRow, useVelocityTilt } from "./components/motion";
+import SmsAsk from "./components/SmsAsk";
+import ThemeDialog, { THEME_NAMES } from "./components/ThemeDialog";
+import { IconSwap, MessageBar } from "./components/fx";
+import { GlidePill, haptic, OverflowMenu, Skeleton, SkeletonRow } from "./components/motion";
+import PlanSheet from "./components/PlanSheet";
 import SetPricesSheet from "./components/SetPricesSheet";
 import ShopTypePicker from "./components/ShopTypePicker";
 import StarterPackSheet from "./components/StarterPackSheet";
 import { Icon, Sheet } from "./components/ui";
-import { askForMic } from "./lib/micPermission";
+import { askForMic, type MicState } from "./lib/micPermission";
 import { loadModel } from "./ml/nlu";
 import { AuthProvider, useAuth } from "./lib/auth";
+import { closeTop, useBackButton } from "./lib/backButton";
+import { setStatus } from "./lib/billing";
 import "./lib/parcel"; // keeps a per-plate parcel charge in step with the bill
 import { dueReminders } from "./lib/khata";
+import { refreshPlan, usePlan, voiceBillsLeft } from "./lib/plan";
+import { settlePurchases } from "./lib/purchases";
 import { isUntouchedStarter, shopTypesOf } from "./lib/shopSetup";
 import { getState, updateSettings, useStore } from "./lib/store";
 import type { Bill } from "./lib/types";
 import type { ShopType } from "./data/packs";
-import { setThemeMode, useThemeMode, type ThemeMode } from "./lib/theme";
+import { useThemeMode } from "./lib/theme";
 import { isValidUpiId } from "./lib/upi";
-import { autoListen, setVoiceContext, useVoice } from "./lib/voiceController";
+import { autoListen, setVoiceContext, toast, useVoice, voiceContext } from "./lib/voiceController";
 import BillScreen from "./screens/BillScreen";
 import KhataScreen from "./screens/KhataScreen";
 import LoginScreen from "./screens/LoginScreen";
@@ -30,11 +37,11 @@ import TodayScreen from "./screens/TodayScreen";
 
 type Tab = "bill" | "today" | "khata" | "items";
 
-const TABS: { id: Tab; en: string; kn: string; icon: () => ReactElement }[] = [
-  { id: "bill", en: "Bill", kn: "ಬಿಲ್", icon: Icon.bill },
-  { id: "today", en: "Today", kn: "ಇಂದು", icon: Icon.today },
-  { id: "khata", en: "Khata", kn: "ಖಾತೆ", icon: Icon.khata },
-  { id: "items", en: "Items", kn: "ಸಾಮಾನು", icon: Icon.items },
+const TABS: { id: Tab; en: string; icon: () => ReactElement }[] = [
+  { id: "bill", en: "Bill", icon: Icon.bill },
+  { id: "today", en: "Today", icon: Icon.today },
+  { id: "khata", en: "Khata", icon: Icon.khata },
+  { id: "items", en: "Items", icon: Icon.items },
 ];
 
 export default function App() {
@@ -45,11 +52,15 @@ export default function App() {
   );
 }
 
+/** What Back does on the main screens (set by Main). */
+const backStep = { current: () => false };
+
 function Gate() {
   const { user, loading } = useAuth();
+  // before the main screens are up (login): Back closes a sheet or leaves the app
+  useBackButton(() => (!user ? closeTop() : backStep.current()));
   return (
     <>
-      <LiquidBackdrop intense={!loading && !user} />
       <div className="app">{loading ? <BootSkeleton /> : user ? <Main /> : <LoginScreen />}</div>
     </>
   );
@@ -113,13 +124,30 @@ function Main() {
       stop?.();
     };
   }, [user?.uid, user?.via, settings.cloudBackup]);
+  // Free, trial or Pro: asked at the start and when the app comes back after a while
+  const plan = usePlan();
+  const bills = useStore((s) => s.bills);
+  const [planOpen, setPlanOpen] = useState(false);
+  useEffect(() => {
+    if (!user) return;
+    let asked = 0;
+    const ask = () => {
+      if (document.visibilityState === "hidden" || Date.now() - asked < 3600_000) return;
+      asked = Date.now();
+      void refreshPlan(user.uid).then(() => (user.via === "demo" ? 0 : settlePurchases(user.uid))).catch(() => {});
+    };
+    ask();
+    document.addEventListener("visibilitychange", ask);
+    return () => document.removeEventListener("visibilitychange", ask);
+  }, [user?.uid, user?.via]);
   // the trained understanding model (cached by the browser; rules work until it loads)
   useEffect(() => {
     void loadModel();
   }, []);
   useEffect(() => {
     const listens = tab === "bill" || tab === "items" || billing;
-    setVoiceContext(tab === "items" ? "items" : listens ? "bill" : "off");
+    // an open add / say-it sheet keeps the mic (it hands it back when it closes)
+    if (voiceContext() !== "add") setVoiceContext(tab === "items" ? "items" : listens ? "bill" : "off");
     if (listens && settings.setupDone && mic === "granted") autoListen();
   }, [tab, settings.setupDone, mic, billing]);
 
@@ -135,30 +163,39 @@ function Main() {
     return () => document.body.classList.remove("listening");
   }, [focusDock]);
   const tabIndex = TABS.findIndex((t) => t.id === tab);
-  useVelocityTilt();
+  const leaving = useRef(0);
+  // Android's Back: sheet or menu → payment back to the bill → Bill screen → pressed twice, out of the app
+  useEffect(() => {
+    backStep.current = () => {
+      if (!settings.setupDone) return false; // setup keeps its place
+      if (closeTop()) return true;
+      if (inReview) setStatus("active");
+      else if (tab !== "bill") {
+        setTabDir("l");
+        setTab("bill");
+      } else if (Date.now() - leaving.current > 2500) {
+        leaving.current = Date.now();
+        toast({ kind: "info", text: "Press Back again to leave Opeska" });
+      } else return false;
+      return true;
+    };
+    return () => void (backStep.current = () => false);
+  });
 
   return (
     <>
       <header className="topbar">
-        <span className="brand-mark" aria-hidden><EarMark size={30} mono="var(--ear)" /></span>
-        <h1>
-          <span className="wordmark">Opeska</span>
-          <small>{settings.shopName || "My Shop"}</small>
-        </h1>
-        {settings.practice && <span className="badge">PRACTICE</span>}
-        {tab === "bill" && (
-          <span className={`live ${status === "idle" || voice.asleep ? "idle" : ""}`}>
-            {voice.asleep ? "💤 Sleeping" : status === "idle" ? "No bill" : status === "review" ? "Payment" : "Billing ON"}
-          </span>
-        )}
+        <span className="brand-mark" aria-hidden><EarMark size={26} mono="var(--ear)" /></span>
+        <h1><span className="wordmark">{settings.shopName || "My shop"}</span></h1>
+        {settings.practice && <span className="badge">Practice</span>}
         <ThemeButton />
         <OverflowMenu
           label="Menu and settings"
           items={[
-            { id: "settings", label: "Settings · ಸೆಟ್ಟಿಂಗ್ಸ್", icon: <Icon.gear />, onSelect: () => setSettingsOpen(true) },
+            { id: "settings", label: "Settings", icon: <Icon.gear />, onSelect: () => setSettingsOpen(true) },
             {
               id: "practice",
-              label: "Practice mode · ಅಭ್ಯಾಸ",
+              label: "Practice mode",
               icon: <Icon.practice />,
               checked: settings.practice,
               onSelect: () => updateSettings({ practice: !settings.practice }),
@@ -167,9 +204,18 @@ function Main() {
         />
       </header>
 
-      <ToastStack toast={voice.toast} />
+      <MessageBar toast={voice.toast} />
 
-      {tab === "bill" && settings.setupDone && <MicBanner state={mic} setState={setMic} onGranted={autoListen} />}
+      {tab === "bill" && settings.setupDone && <MicBanner state={mic} setState={setMic} onGranted={autoListen} compact={status !== "idle"} />}
+      {tab === "bill" && status === "idle" && !settings.practice && voiceBillsLeft(plan, bills) === 0 && (
+        <div className="mic-banner">
+          <div>
+            <b>Today's {plan?.freeVoiceBills} free voice bills are used</b>
+            <div className="small muted">Typing and scanning still work. Voice is back tomorrow.</div>
+          </div>
+          <button className="btn primary" onClick={() => setPlanOpen(true)}>See Pro</button>
+        </div>
+      )}
 
       <main
         key={tab}
@@ -209,36 +255,25 @@ function Main() {
       </nav>
 
       {settingsOpen && <SettingsSheet focus={settingsOpen === "parcel" ? "parcel" : undefined} onClose={() => setSettingsOpen(false)} />}
+      {planOpen && <PlanSheet onClose={() => setPlanOpen(false)} />}
       {saved && <DoneSheet bill={saved} onClose={() => setSaved(null)} />}
-      {!settings.setupDone && <Onboarding onDone={() => updateSettings({ setupDone: true })} />}
+      {settings.setupDone && <SmsAsk />}
+      {!settings.setupDone && <Onboarding onMic={setMic} onDone={() => updateSettings({ setupDone: true })} />}
     </>
   );
 }
 
-const MODES: { mode: ThemeMode; next: ThemeMode; name: string }[] = [
-  { mode: "auto", next: "light", name: "Follow phone" },
-  { mode: "light", next: "dark", name: "Light" },
-  { mode: "dark", next: "auto", name: "Night" },
-];
-
-/** Sun / moon: Follow phone → Light → Night. The new look spreads like ink from this button. */
+/** Shows the look in use; asks before changing it. */
 function ThemeButton() {
   const mode = useThemeMode();
-  const m = MODES.find((x) => x.mode === mode) ?? MODES[0];
-  const nextName = MODES.find((x) => x.mode === m.next)!.name;
+  const [asking, setAsking] = useState(false);
   return (
-    <button
-      type="button"
-      className="icon-btn theme-btn"
-      aria-label={`Appearance: ${m.name}. Tap for ${nextName}`}
-      title={`Appearance: ${m.name}`}
-      onClick={(e) => {
-        haptic(8);
-        setThemeMode(m.next, e.currentTarget);
-      }}
-    >
-      <IconSwap k={mode}>{mode === "light" ? <Icon.sun /> : mode === "dark" ? <Icon.moon /> : <Icon.autoTheme />}</IconSwap>
-    </button>
+    <>
+      <button type="button" className="icon-btn theme-btn" aria-label={`Theme: ${THEME_NAMES[mode]}. Change`} onClick={() => setAsking(true)}>
+        <IconSwap k={mode}>{mode === "light" ? <Icon.sun /> : mode === "dark" ? <Icon.moon /> : <Icon.autoTheme />}</IconSwap>
+      </button>
+      {asking && <ThemeDialog onClose={() => setAsking(false)} />}
+    </>
   );
 }
 
@@ -247,7 +282,7 @@ function ThemeButton() {
  * types); its items, ticked from the ready list; their prices (skippable); then how
  * billing works.
  */
-function Onboarding({ onDone }: { onDone: () => void }) {
+function Onboarding({ onDone, onMic }: { onDone: () => void; onMic: (s: MicState) => void }) {
   const settings = useStore((s) => s.settings);
   const [step, setStep] = useState<"shop" | "types" | "items" | "prices" | "hello">("shop");
   const [name, setName] = useState(settings.shopName);
@@ -264,7 +299,7 @@ function Onboarding({ onDone }: { onDone: () => void }) {
       <Sheet title="Set up your shop" onClose={() => {}}>
         <div className="stack">
           <div className="muted small">This name appears on every bill you send.</div>
-          <label className="lbl" style={{ margin: 0 }}>Shop name · ಅಂಗಡಿ ಹೆಸರು</label>
+          <label className="lbl" style={{ margin: 0 }}>Shop name</label>
           <input className="field" autoFocus placeholder="e.g. Sri Lakshmi Stores" value={name} onChange={(e) => setName(e.target.value)} />
           <label className="lbl" style={{ margin: 0 }}>UPI ID for payments (optional)</label>
           <input className="field" placeholder="yourshop@okaxis" value={upi} onChange={(e) => setUpi(e.target.value.trim())} />
@@ -285,7 +320,7 @@ function Onboarding({ onDone }: { onDone: () => void }) {
   }
   if (step === "types") {
     return (
-      <Sheet title="What do you sell? · ನಿಮ್ಮ ಅಂಗಡಿ" onClose={() => {}}>
+      <Sheet title="What do you sell?" onClose={() => {}}>
         <div className="stack">
           <div className="muted small">Choose one or more. You then tick your items from a ready list instead of adding them one by one.</div>
           <ShopTypePicker value={types} onChange={setTypes} />
@@ -321,7 +356,7 @@ function Onboarding({ onDone }: { onDone: () => void }) {
     );
   }
   if (step === "prices") {
-    return <SetPricesSheet ids={picked} title="Your prices · ನಿಮ್ಮ ಬೆಲೆ" onClose={() => setStep("hello")} />;
+    return <SetPricesSheet ids={picked} title="Your prices" onClose={() => setStep("hello")} />;
   }
   return (
     <Sheet title={`Welcome, ${settings.shopName}`} onClose={onDone}>
@@ -329,28 +364,28 @@ function Onboarding({ onDone }: { onDone: () => void }) {
         <div className="card step-card">
           <span className="step-n" aria-hidden>1</span>
           <b><span className="sr-only">1. </span>Just say the items</b>
-          <div className="small muted">The app is always listening — no tapping, no wake word. Say “eradu kg sakkare, ondu packet haalu” and the bill opens by itself. Or scan packs with the camera.</div>
+          <div className="small muted">Opeska keeps listening. Say “eradu kg sakkare, ondu packet haalu” and the bill opens by itself. To take something off, say “sakkare tegi”. You can also scan packs.</div>
         </div>
         <div className="card step-card">
           <span className="step-n" aria-hidden>2</span>
           <b><span className="sr-only">2. </span>Finish the bill</b>
-          <div className="small muted">Say “bill mugisi” or “total”, then “cash”, “UPI”, or “saavira cash, baaki Ramesh khatege” — the unpaid rest goes to khata.</div>
+          <div className="small muted">Say “total” to hear the amount and “bill mugisi” to finish. Then “cash”, “UPI” or “saavira cash, baaki Ramesh khatege”. What isn't paid goes to khata.</div>
         </div>
         <div className="card step-card">
           <span className="step-n" aria-hidden>3</span>
           <b><span className="sr-only">3. </span>Pause the mic</b>
-          <div className="small muted">Tap the orb to pause listening. Tap it again to listen.</div>
+          <div className="small muted">Tap the round button to stop listening. Tap it again to start.</div>
         </div>
-        <div className="note">🎧 Use <b>earbuds or a Bluetooth headset mic</b> so the app hears you, not the customers.</div>
-        <div className="small muted">Next, your phone asks to use the microphone — tap <b>Allow</b>.</div>
+        <div className="note">Use <b>earbuds or a Bluetooth headset mic</b> so the app hears you, not the customers.</div>
+        <div className="small muted">Your phone will ask to use the microphone. Tap <b>Allow</b>.</div>
         <button
           className="btn primary block"
           onClick={async () => {
-            await askForMic(); // the phone's "Allow microphone?" pop-up (needs this tap)
+            onMic(await askForMic()); // the phone's "Allow microphone?" pop-up (needs this tap)
             onDone();
           }}
         >
-          🎤 Turn on mic &amp; start billing
+          Turn on the microphone
         </button>
       </div>
     </Sheet>

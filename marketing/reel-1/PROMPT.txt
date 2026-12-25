@@ -1,0 +1,74 @@
+Make a finished 30-second Instagram Reel for my app, Opeska. Style: a funny, warm 2D cartoon in Kannada. Don't stop at a plan or storyboard: I want an MP4 I can upload.
+
+ABOUT OPESKA
+A billing app for small shops in Karnataka. The shopkeeper just speaks in Kannada and the bill is made. It also keeps the khata (credit book). It is coming soon; it is NOT on the Play Store yet.
+
+I ATTACHED
+- logo.png: the real logo. Use it exactly; never redraw it.
+- screen-1-bill.png, screen-2-payment.png, screen-3-saved.png: real app screens. Use them exactly inside the cartoon phone; never invent or redraw app screens.
+- Voice clips 01 to 10, my own Kannada recordings, one for each numbered line below. If they are missing, make the video with captions and leave exact gaps for the voices, then tell me which clips you need. Do not use a computer voice for Kannada unless I say yes after hearing a sample.
+
+LOOK
+- 1080 x 1920, 30 fps, about 30 seconds, MP4 (H.264 + AAC).
+- Modern flat 2D cartoon: bold clean outlines, big expressive eyes, soft shadows, squash-and-stretch movement, like a popular animated comedy short. Original characters only; no famous cartoon or film characters.
+- A real Karnataka kirana shop: jars of sweets, rice sacks, hanging shampoo sachets, a weighing scale, a yellow and red shop board that says "ಮಂಜು ಸ್ಟೋರ್ಸ್".
+- Problem scenes: warm, crowded, messy, small camera shakes. After Opeska appears: teal (#0A7F92), clean, bright and calm, with coral (#FF6B4F) highlights.
+
+CHARACTERS (keep each one the same in every scene)
+- MANJANNA, 45, shopkeeper: thick moustache, checked shirt, pen behind his ear, always sweating.
+- PUTTI, 14, his clever daughter: two plaits, school uniform, holds the phone.
+- LAKSHMAMMA, 60, customer: green saree, cloth bag, no patience.
+- RAJU, 25, customer: always asks about his khata.
+
+SCRIPT (say the Kannada exactly as written)
+
+Scene 1, 0-3 s, HOOK. A long queue pushes at the counter. Fast zoom into Manjanna's panicked face.
+  01 LAKSHMAMMA: "ಮಂಜಣ್ಣ, ಬೇಗ ಬಿಲ್ ಮಾಡಿ! ಬಸ್ ಹೋಗುತ್ತೆ!"
+  Big text: "ದಿನಾ ಇದೇ ಗೋಳಾ? 😩"
+
+Scene 2, 3-9 s, PROBLEM 1. He scribbles on paper; numbers fly around his head and crash into each other. The pencil snaps.
+  02 MANJANNA: "ಸಕ್ಕರೆ ತೊಂಬತ್ತು... ಅಕ್ಕಿ ಮುನ್ನೂರು..."
+  03 MANJANNA: "ಅಯ್ಯೋ! ಲೆಕ್ಕ ತಪ್ಪೋಯ್ತು!"
+
+Scene 3, 9-13 s, PROBLEM 2. Raju leans in smiling. The old khata book falls apart and its pages fly away in the fan's wind.
+  04 RAJU: "ಅಣ್ಣ, ನನ್ನ ಖಾತೆ ಎಷ್ಟಿದೆ?"
+  05 MANJANNA: "ಪುಸ್ತಕ ಎಲ್ಲಿ ಹೋಯ್ತು?!"
+
+Scene 4, 13-16 s, THE TURN. Everything freezes, the sound stops. Putti walks calmly through the frozen crowd and puts the phone on the counter. The logo glows on it and the colours change to teal.
+  06 PUTTI: "ಅಪ್ಪಾ, ಬರೀಬೇಡಿ. ಮಾತಾಡಿ, ಸಾಕು!"
+
+Scene 5, 16-23 s, THE SOLUTION. Close on the phone. As he speaks, sound waves flow from his mouth into the phone, and the three bill lines from screen-1-bill.png appear one by one, each exactly when he says it. End on the ₹470 total with a "ding".
+  07 MANJANNA: "ಎರಡು ಕೆಜಿ ಸಕ್ಕರೆ, ಐದು ಕೆಜಿ ಅಕ್ಕಿ, ಅರ್ಧ ಕೆಜಿ ತೊಗರಿ ಬೇಳೆ."
+  08 PHONE: "ಒಟ್ಟು ನಾನೂರ ಎಪ್ಪತ್ತು ರೂಪಾಯಿ."
+  Then a quick flash of screen-3-saved.png.
+
+Scene 6, 23-26 s, THE RESULT. The queue is gone. Lakshmamma gets her bag, her jaw drops, and she runs happily to the bus. Manjanna relaxes with a cup of tea.
+  09 LAKSHMAMMA: "ಅಬ್ಬಾ! ಇಷ್ಟು ಬೇಗನಾ?"
+
+Scene 7, 26-30 s, END. logo.png on dark navy; its coral dot pulses in time with the voice.
+  10 NARRATOR: "ಒಪೆಸ್ಕಾ. ನೀವು ಮಾತಾಡಿ, ಬಿಲ್ ರೆಡಿ!"
+  Text: "Opeska" / "ಶೀಘ್ರದಲ್ಲೇ ಬರ್ತಿದೆ · Coming soon" / "ಫ್ರೀ ಆಗಿ ಟ್ರೈ ಮಾಡೋಕೆ ಮೆಸೇಜ್ ಮಾಡಿ"
+
+If my recordings run longer or shorter, change the scene lengths to fit them. Never speed up or cut a voice.
+
+CAPTIONS AND SOUND
+- Big Kannada captions for every line, appearing word by word, in a bold rounded Kannada font such as Baloo Tamma 2 or Noto Sans Kannada. Check that joined letters (like ಕ್ಕ, ತ್ತ, ಳ್ಳ) are drawn correctly. Draw the text in a web browser, because many image tools break Kannada letters.
+- Keep all text and faces away from the top 250 px and bottom 400 px, where Instagram puts its buttons.
+- Sound effects: crowd, pencil snap, page flutter, freeze "whoosh", bill "ding", happy pop.
+- Playful music you make yourself, quiet under the voices, that stops at the freeze and comes back brighter. No copyrighted songs.
+
+HOW TO MAKE IT
+1. Use the free way first: build the characters and scenes as layered SVG/HTML animation, render the frames in a browser, and join them with the sound using ffmpeg.
+2. Animate properly: blinking eyes, eyebrows, mouth shapes that follow the loudness of each voice clip, arm movement, background movement and camera moves. Not a slideshow.
+3. If I have a video tool with credits (such as Higgsfield), you may suggest it, but tell me the cost and wait for my yes before spending anything. Add all Kannada text and app screens afterwards yourself, because video AI draws them wrongly.
+4. If you can't make an MP4 here, say so clearly and give me one HTML file that plays the full reel with sound, and how to record it.
+
+CHECK BEFORE YOU SHOW ME
+- Look at frames from every scene. Fix broken Kannada, covered faces, changed characters or cut-off text.
+- Confirm the size, the length and that the sound matches the mouths.
+- No false promises: don't say "100% accurate", "download now", or show any price for the app.
+
+GIVE ME
+1. The MP4. 2. A cover picture (1080 x 1920) with Manjanna's shocked face and the text "ಲೆಕ್ಕ ತಪ್ಪೋಯ್ತು! 😱". 3. A short Kannada + English caption with 8 hashtags.
+
+Start now. Only ask me something if you truly can't continue without it.

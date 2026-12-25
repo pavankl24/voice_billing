@@ -13,7 +13,6 @@ Shop noise: put recordings of the shop with nobody talking to the app (traffic,
 fan, other customers, TV) in a folder and pass --noise-dir. Without it,
 synthetic noise is used.
 """
-
 from __future__ import annotations
 
 import argparse
@@ -79,6 +78,12 @@ def add_noise(wav: np.ndarray, rng: np.random.Generator, bank: list[np.ndarray],
     return (out * rng.uniform(0.3, 1.5)).astype(np.float32)
 
 
+def change_speed(wav: np.ndarray, rng: np.random.Generator, spread: float = 0.1) -> np.ndarray:
+    """Say it a little faster or slower (up to `spread`)."""
+    n = max(1, round(wav.size / rng.uniform(1 - spread, 1 + spread)))
+    return np.interp(np.linspace(0, wav.size - 1, n), np.arange(wav.size), wav).astype(np.float32)
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--data", type=Path, default=ASR / "data")
@@ -89,6 +94,8 @@ def main() -> None:
     p.add_argument("--accum", type=int, default=2, help="batches per optimiser step")
     p.add_argument("--lr", type=float, default=1e-5)
     p.add_argument("--train-encoder", action="store_true", help="also train the encoder (needs more clips and memory)")
+    p.add_argument("--encoder-only", action="store_true", help="train the listening half only: learns the voice, can't memorise the sentences")
+    p.add_argument("--augment", action="store_true", help="vary the speed and blank out small parts of the sound, so few clips go further")
     p.add_argument("--noise-dir", type=Path)
     p.add_argument("--noise-prob", type=float, default=0.7)
     p.add_argument("--out", type=Path, default=ASR / "runs" / time.strftime("ft-%Y%m%d-%H%M"))
@@ -167,8 +174,18 @@ def main() -> None:
     if before:
         print(f"before: {json.dumps(before)}")
 
-    if not args.train_encoder:
+    if args.encoder_only:
+        model.requires_grad_(False)
+        model.model.encoder.requires_grad_(True)
+        model.model.encoder.embed_positions.requires_grad_(False)  # fixed sine waves
+    elif not args.train_encoder:
         model.model.encoder.requires_grad_(False)
+    if args.encoder_only or args.train_encoder:
+        model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})  # fits a 4 GB card
+    if args.augment:
+        model.config.apply_spec_augment = True
+        model.config.mask_time_prob, model.config.mask_time_length = 0.05, 10
+        model.config.mask_feature_prob, model.config.mask_feature_length = 0.1, 8
     params = [p for p in model.parameters() if p.requires_grad]
     opt = torch.optim.AdamW(params, lr=args.lr, weight_decay=0.01)
     steps = max(1, math.ceil(len(train) / args.batch / args.accum) * args.epochs)
@@ -188,6 +205,8 @@ def main() -> None:
             batch = []
             for r in chunk:
                 w = wavs[r["id"]]
+                if args.augment:
+                    w = change_speed(w, rng)
                 if rng.random() < args.noise_prob:
                     w = add_noise(w, rng, bank)
                 batch.append(audio.clean(w))  # same clean-up as the server
@@ -204,8 +223,10 @@ def main() -> None:
                 opt.zero_grad(set_to_none=True)
                 sched.step()
                 step += 1
-        print(f"epoch {epoch}: loss {total / max(1, n):.4f} ({time.perf_counter() - t0:.0f}s)")
+        print(f"epoch {epoch}: loss {total / max(1, n):.4f} ({time.perf_counter() - t0:.0f}s)", flush=True)
 
+    model.gradient_checkpointing_disable()
+    model.config.apply_spec_augment = False
     after = check(test) if test else None
     if after:
         print(f"after:  {json.dumps(after)}")

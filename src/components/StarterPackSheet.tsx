@@ -13,10 +13,10 @@ import { toast } from "../lib/voiceController";
 import AddProductSheet from "./AddProductSheet";
 import { CheckDraw } from "./fx";
 import { haptic, RollingNumber, Segmented, Skeleton, SkeletonRow } from "./motion";
-import { Icon, Sheet } from "./ui";
+import { Icon, SearchField, Sheet } from "./ui";
 
 /** "½ inch (6 m) · ¾ inch (6 m) +7": hardware items have many sizes, show the first two */
-const sizesText = (sizes?: string[]) => (sizes && sizes.length > 3 ? `${sizes.slice(0, 2).join(" · ")} +${sizes.length - 2}` : sizes?.join(" · "));
+const sizesText = (sizes?: string[]) => (sizes && sizes.length > 3 ? `${sizes.slice(0, 2).join(", ")} +${sizes.length - 2}` : sizes?.join(", "));
 
 interface Props {
   types: ShopType[];
@@ -130,7 +130,7 @@ export default function StarterPackSheet({ types, replaceStarter = false, onClos
     for (const t of ready) for (const c of packs[t] ?? []) if (picked.has(key(t, c.id))) chosen.push(c);
     const done = addPackItemsToShop(chosen, { replaceStarter });
     haptic([12, 30, 18]);
-    toast({ kind: "ok", text: done.length ? `Added ${done.length} items · ಸೇರಿಸಲಾಗಿದೆ` : "These items are already in your list" });
+    toast({ kind: "ok", text: done.length ? `Added ${done.length} items` : "These items are already in your list" });
     onDone(done);
   };
 
@@ -140,10 +140,10 @@ export default function StarterPackSheet({ types, replaceStarter = false, onClos
   };
 
   return (
-    <Sheet title="Pick your items · ಸಾಮಾನು ಆರಿಸಿ" onClose={onClose} className="full pack-sheet">
+    <Sheet title="Pick your items" onClose={onClose} className="full pack-sheet">
       <div className="pack-top">
         <div className="small muted">
-          Tick what you sell. Everyday items are already ticked. You set your own prices next — nothing is priced for you.
+          Tick what you sell. Everyday items are already ticked. You set your own prices next.
         </div>
         {ready.length > 1 && (
           <Segmented<ShopType>
@@ -152,25 +152,15 @@ export default function StarterPackSheet({ types, replaceStarter = false, onClos
             onChange={(t) => {
               setTab(t);
               setQ("");
-              listRef.current?.closest(".sheet")?.scrollTo({ top: 0 });
+              listRef.current?.closest(".page-body")?.scrollTo({ top: 0 });
             }}
             options={ready.map((t) => {
               const info = SHOP_TYPES.find((x) => x.id === t)!;
-              return { value: t, label: <span className="pack-tab">{info.kn}<small>{inTab(t)} ticked</small></span>, aria: `${info.en}, ${inTab(t)} ticked` };
+              return { value: t, label: <span className="pack-tab">{info.en}<small>{inTab(t)} ticked</small></span>, aria: `${info.en}, ${inTab(t)} ticked` };
             })}
           />
         )}
-        <label className="pack-search">
-          <Icon.search />
-          <input
-            type="search"
-            className="field"
-            placeholder="Search: ಅಕ್ಕಿ, togari, atta, dosa…"
-            aria-label="Search the list"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-          />
-        </label>
+        <SearchField value={q} onChange={setQ} placeholder="Search the list" />
         {!q && groups.length > 1 && (
           <div className="chips cat-chips" aria-label="Jump to a section">
             {groups.map(([cat, list]) => {
@@ -221,7 +211,7 @@ export default function StarterPackSheet({ types, replaceStarter = false, onClos
               <div className="pack-head">
                 <div className="grow">
                   <b>{cat}</b>
-                  <span className="small muted"> · {on} of {free.length}</span>
+                  <span className="small muted">, {on} of {free.length}</span>
                 </div>
                 {free.length > 0 && (
                   <button type="button" className="btn sm ghost-btn" onClick={() => setAll(free, !all)} aria-label={`${all ? "Clear" : "Select all in"} ${cat}`}>
@@ -246,7 +236,7 @@ export default function StarterPackSheet({ types, replaceStarter = false, onClos
                       <span className="tick-box" aria-hidden>{isOn && <CheckDraw size={18} ring={false} />}</span>
                       <span className="grow">
                         <span className="kn li-title">{c.kn}</span>
-                        <span className="small muted pi-sub">{c.en}{c.hi && c.hi.toLowerCase() !== c.en.toLowerCase() ? ` · ${c.hi}` : ""}</span>
+                        <span className="small muted pi-sub">{c.en}{c.hi && c.hi.toLowerCase() !== c.en.toLowerCase() ? `, ${c.hi}` : ""}</span>
                       </span>
                       <span className="small muted pi-size">
                         {isAdded ? <b className="added-tag">Added</b> : c.type === "loose" ? `per ${c.unit ?? "kg"}` : c.countUnit ? `per ${c.countUnit}` : sizesText(c.sizes)}
@@ -263,7 +253,7 @@ export default function StarterPackSheet({ types, replaceStarter = false, onClos
             <Icon.plus />
             <span className="grow">
               <b>Something missing? Add your own item</b>
-              <span className="small muted"> · any name, size and price</span>
+              <span className="small muted">, any name, size and price</span>
             </span>
           </button>
         )}

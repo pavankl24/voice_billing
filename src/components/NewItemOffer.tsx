@@ -5,40 +5,15 @@
 // only the shop's own items. Something said with an amount ("ಅರ್ಧ ಕೆಜಿ ರಾಜ್ಮಾ",
 // "ಎರಡು ಪ್ಯಾಕೆಟ್ ...") that is in no list at all is offered too, as the shop's own new item.
 import { useEffect, useMemo, useState } from "react";
-import { MASTER_CATALOG, type CatalogItem } from "../data/masterCatalog";
-import { loadPack, type PackItem, type ShopType } from "../data/packs";
 import { searchShop, spokenName } from "../lib/catalogSearch";
 import { keyWords } from "../lib/kannada";
 import { unitOf } from "../lib/numbers";
-import { shopTypesOf, suggestNewItem } from "../lib/shopSetup";
+import { LESS, MORE, saysPayMethod } from "../lib/parser";
+import { loadPool, shopTypesOf, suggestNewItem, type PoolItem } from "../lib/shopSetup";
 import type { HeardEntry } from "../lib/store";
 import { useStore } from "../lib/store";
 import QuickAddSheet from "./QuickAddSheet";
 import { Icon } from "./ui";
-
-type PoolItem = CatalogItem & Partial<PackItem>;
-
-const cache = new Map<string, Promise<PoolItem[]>>();
-
-/** The shop's ready lists plus the common-items list, each item once. */
-function loadPool(types: ShopType[]): Promise<PoolItem[]> {
-  const k = types.join();
-  let p = cache.get(k);
-  if (!p) {
-    p = Promise.all(types.map((t) => loadPack(t).catch(() => [] as PackItem[]))).then((packs) => {
-      const seen = new Set<string>();
-      const out: PoolItem[] = [];
-      for (const c of [...packs.flat(), ...MASTER_CATALOG]) {
-        if (seen.has(c.id)) continue;
-        seen.add(c.id);
-        out.push(c);
-      }
-      return out;
-    });
-    cache.set(k, p);
-  }
-  return p;
-}
 
 /** What a heard phrase did, and whether it may be an item the shop doesn't have yet. */
 const MAYBE: Partial<Record<HeardEntry["result"], number>> = { ignored: 0.82, command: 0.86, check: 0.92 };
@@ -55,10 +30,10 @@ const TALK = new Set(["anna", "akka", "amma", "appa", "sir", "madam", "swalpa", 
 function ownItem(text: string, products: Parameters<typeof searchShop>[1]): PoolItem | undefined {
   const words = keyWords(text);
   const units = words.map(unitOf).filter(Boolean);
-  if (!units.length) return undefined;
+  if (!units.length || saysPayMethod(text)) return undefined; // "ಐನೂರು ರೂಪಾಯಿ ಕ್ಯಾಶ್" is money
   const name = spokenName(text).trim();
   const nameKeys = keyWords(name);
-  if (!name || name.length < 2 || name.length > 40 || nameKeys.length > 4 || nameKeys.every((w) => TALK.has(w))) return undefined;
+  if (!name || name.length < 2 || name.length > 40 || nameKeys.length > 4 || nameKeys.every((w) => TALK.has(w) || MORE.has(w) || LESS.has(w))) return undefined;
   if (searchShop(name, products, 1)[0]?.score >= 0.82) return undefined;
   const kannada = /[\u0C80-\u0CFF]/.test(name);
   const weight = units.find((u) => u === "kg" || u === "g" || u === "l" || u === "ml");
@@ -90,10 +65,12 @@ export default function NewItemOffer() {
   const last = heard[0];
   useEffect(() => {
     if (!last || !pool || dismissed.has(last.id) || Date.now() - last.at > 8000) return;
-    const min = MAYBE[last.result];
+    // only a part of it was an unknown item ("… ಒಂದು ಲೀಟರ್ ಎಣ್ಣೆ"): offer that part
+    const text = last.missed ?? last.text;
+    const min = last.missed ? 0.82 : MAYBE[last.result];
     if (min === undefined) return;
-    const item = suggestNewItem(last.text, pool, products, min) ?? (last.result === "ignored" ? ownItem(last.text, products) : undefined);
-    if (item) setOffer({ id: last.id, item, text: last.text });
+    const item = suggestNewItem(text, pool, products, min) ?? (last.missed || last.result === "ignored" ? ownItem(text, products) : undefined);
+    if (item) setOffer({ id: last.id, item, text });
   }, [last?.id, pool]);
 
   // it goes away by itself, and when what it offers is now in the shop

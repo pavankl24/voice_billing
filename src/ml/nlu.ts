@@ -2,7 +2,8 @@
 // TypeScript (no ML library to download). Same maths as ml/train_nlu.py:
 // character CNN + word hash embedding → 2 attention layers → a tag per word and
 // a "shop talk" score. ~0.5 M numbers, a few milliseconds per sentence.
-import { charIds, hashToken, MAX_CHARS, TAGS, tokenize, type Tag } from "./features";
+import { keyWords } from "../lib/kannada";
+import { charIds, hashToken, MAX_CHARS, MAX_TOKENS, TAGS, tokenize, type Tag } from "./features";
 
 interface TensorInfo { name: string; shape: number[]; dtype: "f32" | "i8"; offset: number; scale_offset?: number }
 export interface Manifest {
@@ -56,9 +57,35 @@ export class NluModel {
     return t;
   }
 
-  /** Tag a sentence. */
+  /**
+   * Tag a sentence. A long one (someone talking on and on, then an order) is read in overlapping
+   * parts of MAX_TOKENS words; each word keeps the tag from the part where it stands furthest from a cut.
+   */
   run(text: string): Tagged {
+    const all = keyWords(text);
+    if (all.length > MAX_TOKENS) return this.runLong(all);
     return this.runTokens(tokenize(text));
+  }
+
+  private runLong(tokens: string[]): Tagged {
+    const step = MAX_TOKENS / 2;
+    const out: Tagged = { tokens, tags: [], probs: [], talk: 1, logits: [], talkLogit: Infinity };
+    const depth: number[] = tokens.map(() => -1);
+    for (let from = 0; ; from += step) {
+      const start = Math.min(from, tokens.length - MAX_TOKENS);
+      const part = this.runTokens(tokens.slice(start, start + MAX_TOKENS));
+      part.tags.forEach((tag, j) => {
+        const i = start + j;
+        const d = Math.min(i === j ? MAX_TOKENS : j, i === tokens.length - 1 - (MAX_TOKENS - 1 - j) ? MAX_TOKENS : MAX_TOKENS - 1 - j);
+        if (d <= depth[i]) return;
+        depth[i] = d;
+        out.tags[i] = tag;
+        out.probs[i] = part.probs[j];
+        out.logits[i] = part.logits[j];
+      });
+      if (part.talk < out.talk) Object.assign(out, { talk: part.talk, talkLogit: part.talkLogit }); // an order anywhere makes it one
+      if (start + MAX_TOKENS >= tokens.length) return out;
+    }
   }
 
   runTokens(tokens: string[]): Tagged {

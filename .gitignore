@@ -21,3 +21,9 @@ voice-tests/*
 !voice-tests/SCRIPT.md
 !voice-tests/TRAIN_SCRIPT.md
 !voice-tests/TRAIN_SCRIPT_2.md
+# signing keys: never in git
+*.jks
+*.keystore
+keystore.properties
+# test builds: share the file, not through git
+/*.apk

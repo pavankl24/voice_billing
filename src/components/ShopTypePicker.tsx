@@ -1,18 +1,8 @@
-// "What do you sell?" — the shop's types, more than one allowed (a kirana that also
+// "What do you sell?": the shop's types, more than one allowed (a kirana that also
 // runs a small darshini). Types that aren't ready yet show as "coming soon".
 import { SHOP_TYPES, type ShopType } from "../data/packs";
 import { CheckDraw } from "./fx";
 import { haptic } from "./motion";
-
-const ICONS: Record<ShopType, string> = {
-  grocery: "🛒",
-  "veg-hotel": "🍛",
-  vegetables: "🥕",
-  "nonveg-hotel": "🍗",
-  "street-food": "🥙",
-  bakery: "🥐",
-  hardware: "🔧",
-};
 
 export default function ShopTypePicker({ value, onChange }: { value: ShopType[]; onChange: (v: ShopType[]) => void }) {
   const toggle = (id: ShopType) => {
@@ -34,10 +24,8 @@ export default function ShopTypePicker({ value, onChange }: { value: ShopType[];
             disabled={!t.ready}
             onClick={() => t.ready && toggle(t.id)}
           >
-            <span className="st-ico" aria-hidden>{ICONS[t.id]}</span>
             <span className="grow">
-              <span className="st-kn">{t.kn}</span>
-              <span className="st-en">{t.en}</span>
+              <span className="st-name">{t.en}</span>
             </span>
             {t.ready ? (
               <span className="tick-box" aria-hidden>{on && <CheckDraw size={18} ring={false} />}</span>
