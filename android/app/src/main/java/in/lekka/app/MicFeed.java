@@ -5,10 +5,9 @@ import android.content.Intent;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
-import android.os.Build;
 import android.os.ParcelFileDescriptor;
 import android.speech.RecognizerIntent;
-import androidx.annotation.RequiresApi;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -16,8 +15,8 @@ import java.util.ArrayDeque;
 import java.util.Arrays;
 
 /**
- * Opeska's own microphone, handed to the phone's speech recogniser (Android 13+:
- * RecognizerIntent.EXTRA_AUDIO_SOURCE).
+ * Opeska's own microphone, handed to the phone's speech recogniser
+ * (RecognizerIntent.EXTRA_AUDIO_SOURCE: from Android 13; tried on older phones too).
  *
  * When Google's recogniser opens the microphone itself it plays a tone each time it starts,
  * stops or hears nothing. Opeska starts it again after every sentence, so ordinary talk at the
@@ -26,7 +25,7 @@ import java.util.Arrays;
  * The microphone also stays open between two phrases: what is said while one session ends and
  * the next one starts is kept (up to KEEP_MS) and goes to the next session, so no words are lost.
  */
-@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+@SuppressLint("InlinedApi") // the extras are only names: a recogniser that doesn't know them ignores them
 class MicFeed {
 
     private static final int RATE = 16000;
@@ -49,8 +48,10 @@ class MicFeed {
     final class Session {
         private final ParcelFileDescriptor read, write;
         private volatile boolean open = true;
-        /** bytes the recogniser's pipe took so far */
+        /** bytes put into the recogniser's pipe so far */
         private volatile long sent;
+        /** what is left in the pipe was heard another way: the next session must not hear it again */
+        private volatile boolean heardElsewhere;
 
         Session() throws IOException {
             ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createPipe();
@@ -65,9 +66,21 @@ class MicFeed {
             intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, RATE);
         }
 
-        /** More went in than a pipe holds (64 kB), so the recogniser really is reading it. */
-        boolean taken() {
-            return sent > 80 * 1024;
+        /**
+         * Is the recogniser reading this pipe? Words alone don't prove it: a recogniser that ignores the
+         * pipe opens the microphone itself (with its tones) and finds words too.
+         */
+        boolean isRead() {
+            try {
+                // the stream only looks into the pipe; closing stays with `read`
+                return sent - new FileInputStream(read.getFileDescriptor()).available() > RATE / 5;
+            } catch (IOException | IllegalStateException e) {
+                return false; // already closed
+            }
+        }
+
+        void heardElsewhere() {
+            heardElsewhere = true;
         }
 
         private void run() {
@@ -97,7 +110,7 @@ class MicFeed {
                 // nothing left to save
             }
             synchronized (queue) {
-                if (on) for (byte[] b : left) queue.addFirst(b);
+                if (on && !heardElsewhere) for (byte[] b : left) queue.addFirst(b);
                 if (ending == this) ending = null;
                 queue.notifyAll();
             }

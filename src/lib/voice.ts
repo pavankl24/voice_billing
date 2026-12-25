@@ -29,6 +29,8 @@ export interface VoiceCallbacks {
    * the phrase is clearly unfinished, e.g. it ends in "eradu kg".)
    */
   canSettle?: (text: string) => boolean;
+  /** this phone makes a tone at every start, and nobody is speaking: the microphone went off until it is tapped */
+  onRest?: () => void;
   /** a one-off note for the shopkeeper (e.g. voice moved to Opeska's own speech server) */
   onNotice?: (message: string) => void;
 }
@@ -303,6 +305,8 @@ export class VoiceEngine {
     // closes without confirming the last phrase; then these words were lost and
     // the shopkeeper had to say it twice. Now they are used when it closes.
     let unconfirmed = "";
+    let loud = false; // each start and stop of this session makes a tone
+    let words = false;
     let settled = false; // words already used early: ignore this recogniser's late results
     let settleTimer: number | undefined;
     rec.lang = this.lang;
@@ -312,8 +316,9 @@ export class VoiceEngine {
     rec.interimResults = true;
     rec.maxAlternatives = 3;
     const startedAt = Date.now();
-    rec.onaudiostart = () => {
-      this.note("listening");
+    rec.onaudiostart = (e?: { quiet?: boolean }) => {
+      loud = e?.quiet === false;
+      this.note(loud ? "listening (the phone makes tones)" : "listening");
       if (this.endedAt) this.timing(`mic back ${Date.now() - this.endedAt} ms after the last phrase`);
     };
     rec.onlevel = (v: number) => this.pulse(v * 0.9); // the Android app reports loudness; Chrome doesn't
@@ -327,6 +332,7 @@ export class VoiceEngine {
     };
     rec.onresult = (e: any) => {
       if (settled) return;
+      words = true;
       clearTimeout(settleTimer);
       this.webFailures = 0;
       if (this.badErrors) {
@@ -363,7 +369,8 @@ export class VoiceEngine {
           this.cb.onStable?.(unconfirmed, session);
         }, STABLE_MS);
       }
-      if (unconfirmed && (this.cb.canSettle?.(unconfirmed) ?? true)) {
+      // (where a restart makes a tone, one session hears as much as it can)
+      if (!loud && unconfirmed && (this.cb.canSettle?.(unconfirmed) ?? true)) {
         settleTimer = window.setTimeout(() => {
           if (this.rec !== rec || settled || !unconfirmed || !this.want) return;
           settled = true;
@@ -441,6 +448,12 @@ export class VoiceEngine {
       // Restart quickly (words said while it is off are lost) — but if sessions
       // keep ending at once (mic busy, no network), slow down instead of spinning.
       const lived = Date.now() - startedAt;
+      if (loud && !words && this.want && lived > 1000) {
+        this.note("quiet, so the mic rests");
+        this.stop();
+        this.cb.onRest?.();
+        return;
+      }
       this.quickEnds = lived < 400 && !settled ? this.quickEnds + 1 : 0;
       if (this.quickEnds === 3) this.note("mic keeps stopping · retrying slower");
       const delay = this.quickEnds >= 3 ? Math.min(3000, 250 * 2 ** (this.quickEnds - 2)) : RESTART_MS;

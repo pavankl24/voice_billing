@@ -8,8 +8,10 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.telephony.SmsManager;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSObject;
@@ -25,8 +27,8 @@ import java.util.Arrays;
 /**
  * Sends a bill as an SMS from the shop's own SIM, without opening the SMS app.
  *
- * Google Play allows SEND_SMS only to a few kinds of apps, so only the test build asks for it
- * (src/debug/AndroidManifest.xml). In the Play Store build available() is false and bills go
+ * Google Play allows SEND_SMS only to a few kinds of apps, so only a build made with
+ * -PphoneSms asks for it (src/phoneSms/AndroidManifest.xml). In every other build available() is false and bills go
  * through Opeska's server instead (docs/MESSAGES.md).
  */
 @CapacitorPlugin(name = "OpeskaSms", permissions = { @Permission(strings = { Manifest.permission.SEND_SMS }, alias = "sms") })
@@ -50,6 +52,14 @@ public class SmsPlugin extends Plugin {
         JSObject r = new JSObject();
         r.put("available", allowedByThisBuild());
         call.resolve(r);
+    }
+
+    /** Opeska's page in the phone's settings: after two refusals Android no longer asks by itself. */
+    @PluginMethod
+    public void openSettings(PluginCall call) {
+        Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getContext().getPackageName(), null));
+        getActivity().startActivity(i);
+        call.resolve();
     }
 
     /** Answers once the network has taken every part (or refused one). */

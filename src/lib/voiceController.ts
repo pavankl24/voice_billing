@@ -95,6 +95,7 @@ export function toast(f: Feedback) {
   emit({ toast: { ...f, id: ++toastId } });
 }
 
+let saidRest = false;
 export const engine = new VoiceEngine(
   {
     onFinal: (alts, session, clip) => handleSpeech(alts, session, clip),
@@ -106,6 +107,10 @@ export const engine = new VoiceEngine(
       emit({ status, error });
     },
     onNotice: (text) => toast({ kind: "info", text }),
+    onRest: () => {
+      if (!saidRest) toast({ kind: "info", text: "The mic rests when nobody speaks. Tap it to speak" });
+      saidRest = true;
+    },
     // Use words early unless the phrase is clearly unfinished ("eradu kg …", "ondu …").
     canSettle: (text) => {
       if (context === "add") return true;
@@ -271,7 +276,7 @@ export function voiceContext(): VoiceContext {
 /** Called by each page when it opens. Pages without voice stop the microphone. */
 export function setVoiceContext(c: VoiceContext) {
   context = c;
-  if (c === "bill") void loadPool(shopTypesOf(getState().settings)).then((p) => (pool = p));
+  if (c === "bill" || c === "items") void loadPool(shopTypesOf(getState().settings)).then((p) => (pool = p));
   emit({ interim: "" });
   if (c === "off") stopListening();
 }
@@ -335,9 +340,15 @@ function tellTotal() {
 /** The total was just asked for: "cash" / "UPI" next means the bill is done and paid that way. */
 let toldTotal = false;
 
+/** Items page: a price, a new item or the scanner. An item on its own, or with an amount, is for the bill. */
+function itemsCommand(alternatives: string[]): ItemsCommand | undefined {
+  const { products } = getState();
+  return alternatives.map((a) => parseItemsCommand(a, products)).find((c) => c && (!("clear" in c) || c.clear)) ?? undefined;
+}
+
 /** Handle one finished phrase (from speech, with alternatives, or typed). */
 export function handleSpeech(alternatives: string[], session?: number, clip?: Blob) {
-  const billing = context === "bill" && getState().session.status !== "review" && Boolean(alternatives[0]?.trim());
+  const billing = (context === "bill" || (context === "items" && !itemsCommand(alternatives))) && getState().session.status !== "review" && Boolean(alternatives[0]?.trim());
   handlePhrase(billing && session !== undefined && !lineNeedingSize(getState()) ? acrossPause(alternatives) : alternatives, session, clip);
   if (hanging) hanging.after = getState().session.lines;
 }
@@ -359,18 +370,13 @@ function handlePhrase(alternatives: string[], session?: number, clip?: Blob) {
   }
 
   if (context === "items") {
-    for (const alt of alternatives) {
-      const cmd = parseItemsCommand(alt, s.products);
-      if (cmd) {
-        itemsBus.emit(cmd);
-        if (s.settings.beep) beep("ok");
-        return;
-      }
+    const cmd = itemsCommand(alternatives);
+    if (cmd) {
+      itemsBus.emit(cmd);
+      if (s.settings.beep) beep("ok");
+      return;
     }
-    // Not a price question or a new item: an item said with an amount goes on the
-    // bill (opening one if needed) from here too; anything else with no bill open is talk.
-    const saysAmount = alternatives.some((a) => understand(a, s.products).actions.some((x) => x.type === "add" && x.item.qty > 0));
-    if (s.session.status === "idle" && !saysAmount) return;
+    // Everything else is billed as on the Bill page: the first item opens a bill.
   }
 
   if (s.session.status === "active" && toldTotal && s.session.lines.length && alternatives.some(saysPayMethod)) {
@@ -501,7 +507,8 @@ function handlePhrase(alternatives: string[], session?: number, clip?: Blob) {
   if (best.talk) return;
   if (best.ignored) {
     sayMissed(best.missed ?? []);
-    if (s.settings.beep && best.missed?.length) beep("warn");
+    // no sound without a bill open: it may be people talking near the phone
+    if (s.settings.beep && best.missed?.length && s.session.status !== "idle") beep("warn");
     addHeard(bestText, "ignored");
     learn(true);
     return;
@@ -520,6 +527,14 @@ function handlePhrase(alternatives: string[], session?: number, clip?: Blob) {
   const res = applyActions(best.actions);
   toldTotal = Boolean(res.askedTotal);
   if (spoken && res.added) markSpoken(had);
+  if (context === "items" && res.added) {
+    const a = best.actions.find((x) => x.type === "add");
+    if (a?.type === "add") {
+      const p = a.item.product;
+      itemsBus.emit({ type: "ask", product: p, clear: false }); // shown in the list too
+      toast({ kind: "ok", text: `${res.added === 1 ? p.kn || p.name : `${res.added} items`} added to the bill` });
+    }
+  }
   const anyCheck = best.actions.some((a) => a.type === "add" && !a.item.sure);
   addHeard(bestText, res.added ? (anyCheck ? "check" : "added") : "command", best.missed?.[0]);
   res.feedback.forEach(toast);

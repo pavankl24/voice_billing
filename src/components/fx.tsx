@@ -133,16 +133,18 @@ export function SwipeRow({ flip, swipe, onTap, lift, label, className = "", chil
   latest.current = { swipe, onTap, lift };
   useEffect(() => () => clearTimeout(g.current.timer), []);
 
+  // Only a list that can be reordered needs this: it makes every scroll wait for the app.
+  const canLift = Boolean(lift);
   // while lifted, stop the page from scrolling (touchmove must be cancelable → non-passive)
   useEffect(() => {
     const h = host.current;
-    if (!h) return;
+    if (!h || !canLift) return;
     const stop = (e: TouchEvent) => {
       if (g.current.mode === "lift" && e.cancelable) e.preventDefault();
     };
     h.addEventListener("touchmove", stop, { passive: false });
     return () => h.removeEventListener("touchmove", stop);
-  }, []);
+  }, [canLift]);
 
   const place = (x: number, ms = 0) => {
     const [h, f] = [host.current, fg.current];

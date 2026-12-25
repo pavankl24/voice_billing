@@ -15,7 +15,6 @@ import { keyWords } from "../lib/kannada";
 import { forgetAliases } from "../lib/parser";
 import { clipText, type Said } from "../lib/sayItem";
 import { saveAudioClip } from "../ml/learning";
-import { speak } from "../lib/sound";
 import { getState, setState, uid, useStore } from "../lib/store";
 import type { Product, Variant } from "../lib/types";
 import { onItemsCommand, toast } from "../lib/voiceController";
@@ -59,10 +58,7 @@ function Products() {
       onItemsCommand((cmd) => {
         if (cmd.type === "scan" || cmd.type === "new") setAdding(true);
         else if (cmd.type === "ask") {
-          const p = cmd.product;
-          show(p.id);
-          if (p.type === "loose") speak(`${p.kn || p.name} ${p.price} ರೂಪಾಯಿ`, `${p.name} ${p.price} rupees per ${p.unit}`);
-          else speak(p.variants?.map((v) => `${v.label} ${v.price} ರೂಪಾಯಿ`).join(", ") ?? "", p.variants?.map((v) => `${v.label} ${v.price} rupees`).join(", ") ?? "");
+          show(cmd.product.id); // shown, never read aloud: customers are listening
         } else if (cmd.type === "setPrice") {
           const p = cmd.product;
           show(p.id);
@@ -127,7 +123,7 @@ function Products() {
                   : <span className="no-price">price?</span>
                 : p.variants?.map((v) => (
                     <div key={v.id}>
-                      {v.label}, {v.price > 0 ? money(v.price) : <span className="no-price">price?</span>}
+                      {v.label}{" "}{v.price > 0 ? money(v.price) : <span className="no-price">price?</span>}
                     </div>
                   ))}
             </div>
@@ -276,7 +272,7 @@ function ProductSheet({ product, from, onClose }: { product: Product; from: HTML
                 <input className="field wide" value={v.label} placeholder="250 g" onChange={(e) => setVariant(i, { label: e.target.value })} />
                 <input className="field" inputMode="numeric" value={v.size || ""} placeholder="size" onChange={(e) => setVariant(i, { size: parseFloat(e.target.value) || 0 })} />
                 <input className="field" inputMode="decimal" value={v.price || ""} placeholder="₹" onChange={(e) => setVariant(i, { price: parseFloat(e.target.value) || 0 })} />
-                <button className="icon-btn" onClick={() => setP({ ...p, variants: p.variants?.filter((_, j) => j !== i) })} aria-label="Remove size">✕</button>
+                <button className="icon-btn size-x" onClick={() => setP({ ...p, variants: p.variants?.filter((_, j) => j !== i) })} aria-label="Remove size"><Icon.close /></button>
               </div>
               <div className="row" style={{ marginTop: 8 }}>
                 <input className="field" inputMode="numeric" value={v.barcode ?? ""} placeholder="Barcode (scan or type)" onChange={(e) => setVariant(i, { barcode: e.target.value.trim() || undefined })} />

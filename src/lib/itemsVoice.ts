@@ -1,7 +1,8 @@
 // Voice on the Items page:
-//   "sakkare bele nalavattaidu"            → set sugar price ₹45/kg
-//   "cothas ainooru gram munnooru hattu"   → set the 500 g coffee price ₹310
-//   "togari bele eshtu?"                   → show and say the price
+//   "sakkare eradu kg", "biscuit eradu"     → goes on the bill (voiceController.ts), like on the Bill page
+//   "sakkare bele nalavattaidu"            → set sugar price ₹45/kg ("bele", "rate" or "kg ge" makes it a price)
+//   "cothas ainooru gram munnooru hattu"   → set the 500 g coffee price ₹310 (in the + sheet only)
+//   "togari bele eshtu?"                   → show the price
 //   "hosa product kadle beeja nooru nalavattu rupayi kg"     → new loose item ₹140/kg
 //   "hosa product gold winner ondu litre nooru aravattu"     → new packed item 1 l ₹160
 //   "scan"                                 → open the barcode scanner
@@ -10,9 +11,10 @@ import { isNumberWord, unitOf } from "./numbers";
 import { COMMAND_WORDS, findProducts, readAtoms, type Atom } from "./parser";
 import type { Product, Variant } from "./types";
 
+/** clear: a price was talked about ("bele", "kg ge", "eshtu"), not only an item with a number */
 export type ItemsCommand =
-  | { type: "setPrice"; product: Product; variant?: Variant; price: number; needsSize: boolean }
-  | { type: "ask"; product: Product }
+  | { type: "setPrice"; product: Product; variant?: Variant; price: number; needsSize: boolean; clear: boolean }
+  | { type: "ask"; product: Product; clear: boolean }
   | { type: "new"; draft: Product }
   | { type: "scan" };
 
@@ -24,6 +26,7 @@ const THING = set("product", "ಪ್ರಾಡಕ್ಟ್", "saamaanu", "ಸಾ�
 const ASK = set("eshtu", "ಎಷ್ಟು", "yestu", "how", "what", "heli", "ಹೇಳಿ");
 const SCAN = set("scan", "ಸ್ಕ್ಯಾನ್", "barcode", "ಬಾರ್ಕೋಡ್", "barcod");
 const PER = set("ge", "ಗೆ", "per", "ki", "ku");
+const PRICE = set("bele", "ಬೆಲೆ", "rate", "ರೇಟ್", "ರೇಟು", "price", "ಪ್ರೈಸ್", "dara", "ದರ");
 
 /** Words of the sentence, each remembering the original spoken token (for names). */
 function tokens(text: string): { key: string; orig: string }[] {
@@ -130,12 +133,15 @@ export function parseItemsCommand(text: string, catalog: Product[]): ItemsComman
   if (!matches.length) return null;
   const m = matches[0];
   const free = words.filter((_, i) => i < m.start || i >= m.start + m.len).filter((w) => !PER.has(w));
-  if (has(ASK)) return { type: "ask", product: m.product };
+  if (has(ASK)) return { type: "ask", product: m.product, clear: true };
 
   const atoms = readAtoms(free);
   const sizeAtom = atoms.find((a) => sizeOf(a) !== undefined && a.unit !== undefined);
   const p = priceAtom(atoms, sizeAtom);
-  if (!p) return { type: "ask", product: m.product };
+  if (!p) return { type: "ask", product: m.product, clear: false };
+  // the price word stands outside the item's own name ("togari bele" is the dal)
+  const rest = words.filter((_, i) => i < m.start || i >= m.start + m.len);
+  const clear = rest.some((w, i) => PRICE.has(w) || (PER.has(w) && Boolean(unitOf(rest[i - 1] ?? "") || unitOf(rest[i + 1] ?? ""))));
 
   let variant: Variant | undefined;
   let needsSize = false;
@@ -145,5 +151,5 @@ export function parseItemsCommand(text: string, catalog: Product[]): ItemsComman
     variant = s !== undefined ? vs.find((v) => v.size === s) : vs.length === 1 ? vs[0] : undefined;
     needsSize = !variant;
   }
-  return { type: "setPrice", product: m.product, variant, price: p.value, needsSize };
+  return { type: "setPrice", product: m.product, variant, price: p.value, needsSize, clear };
 }

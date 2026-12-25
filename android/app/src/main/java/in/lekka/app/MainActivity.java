@@ -1,7 +1,9 @@
 package in.lekka.app;
 
 import android.os.Bundle;
+import android.view.View;
 import android.webkit.WebSettings;
+import android.webkit.WebView;
 import androidx.activity.EdgeToEdge;
 import com.getcapacitor.BridgeActivity;
 import com.google.firebase.FirebaseApp;
@@ -22,10 +24,15 @@ public class MainActivity extends BridgeActivity {
         }
         registerPlugin(LekkaSpeechPlugin.class); // Android's speech recogniser for the web code
         registerPlugin(SmsPlugin.class);
+        registerPlugin(BarsPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         // The phone's larger text is followed up to 130%; beyond that the bill no longer fits a screen.
-        WebSettings web = getBridge().getWebView().getSettings();
+        WebView view = getBridge().getWebView();
+        view.setOverScrollMode(View.OVER_SCROLL_NEVER); // the screen itself never stretches
+        view.setVerticalScrollBarEnabled(false);
+        WebSettings web = view.getSettings();
+        web.setSupportZoom(false);
         web.setTextZoom(Math.min(130, Math.round(getResources().getConfiguration().fontScale * 100)));
     }
 }

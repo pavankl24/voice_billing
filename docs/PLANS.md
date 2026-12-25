@@ -59,7 +59,7 @@ Ids can't be changed later. If you choose other ids, put them in `server/wrangle
 4. Set `PLANS = "on"` in `server/wrangler.toml` and publish:
 
    ```powershell
-   cd server; npx wrangler deploy
+   cd server; npm run deploy
    ```
 
 `/health` on the server's address now says `"plans": true, "payments": true`. Buy Pro once with the

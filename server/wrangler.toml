@@ -5,7 +5,7 @@ main = "src/index.ts"
 compatibility_date = "2026-12-01"
 
 [vars]
-# Firebase console → Project settings → Project ID (the same as VITE_FIREBASE_PROJECT_ID)
+# Filled in from the app's .env by `npm run deploy` (run.mjs)
 FIREBASE_PROJECT_ID = ""
 # The app itself: the Android app is https://localhost. Add the web address when it is live.
 ALLOWED_ORIGINS = "https://localhost,http://localhost:5180"

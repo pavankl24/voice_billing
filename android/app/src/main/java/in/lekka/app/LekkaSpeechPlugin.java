@@ -1,17 +1,22 @@
 package in.lekka.app;
 
 import android.Manifest;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.ResolveInfo;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.speech.RecognitionListener;
 import android.speech.RecognitionSupport;
 import android.speech.RecognitionSupportCallback;
+import android.speech.RecognitionService;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.util.Log;
@@ -26,6 +31,7 @@ import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import org.json.JSONArray;
 
 /**
@@ -46,6 +52,8 @@ import org.json.JSONArray;
  *  - offline recognition when this phone has the language pack (no network round trip);
  *  - Android 12+: the on-device recogniser, only when it reports the language installed;
  *  - Android 13+: the shop's own item names and command words as biasing hints;
+ *  - no tones: the recogniser is fed from Opeska's own microphone, trying each of Google's speech
+ *    services on the phone until one reads it (nextService);
  *  - the recogniser is kept after a phrase and reused for the next one, so the
  *    gap between phrases (where words are lost) is as short as possible.
  */
@@ -65,13 +73,15 @@ public class LekkaSpeechPlugin extends Plugin {
     /** Silence that ends a phrase. Google's default is 1–2 s; shorter makes every reply sooner. */
     private static final long COMPLETE_SILENCE_MS = 700;
     private static final long POSSIBLY_COMPLETE_SILENCE_MS = 500;
+    /** Where every start makes a tone: a longer breath is allowed, so one start hears more items. */
+    private static final long LOUD_SILENCE_MS = 2000;
     /** How long a recogniser gets to start reading Opeska's microphone before it is given the usual way. */
-    private static final long FEED_CHECK_MS = 5000;
+    private static final long FEED_CHECK_MS = 2500;
     /** After listening stops, the microphone is let go when no new phrase starts within this time. */
     private static final long MIC_LINGER_MS = 1200;
-    /** The phone's speech service gets updates: try Opeska's microphone again after two weeks. */
-    private static final long FEED_RETRY_MS = 14L * 24 * 3600 * 1000;
-    private static final String PREFS = "opeska-speech", FEED_BROKEN_AT = "feedBrokenAt";
+    /** The phone's speech services get updates: try Opeska's microphone again after two days. */
+    private static final long FEED_RETRY_MS = 2L * 24 * 3600 * 1000;
+    private static final String PREFS = "opeska-speech", FEED_BROKEN_AT = "silentBrokenAt", QUIET_SERVICE = "silentService", TRIED = "silentTried", OWN_CHOICE = "own";
     /** Android 13+ biasing list: the recogniser only takes a short list. */
     private static final int MAX_BIASING = 60;
 
@@ -83,6 +93,7 @@ public class LekkaSpeechPlugin extends Plugin {
     /** a recogniser that finished its phrase cleanly, kept to start the next one sooner */
     private SpeechRecognizer idle;
     private boolean idleOnDevice;
+    private ComponentName idleWith;
     private int session;
     private long lastLevelAt;
     /** Opeska is in the background: Android won't give it the mic, so a start waits for the return. */
@@ -98,11 +109,20 @@ public class LekkaSpeechPlugin extends Plugin {
     /** set when offline / on-device / reuse failed once: not tried again this run */
     private boolean offlineBroken, onDeviceBroken, reuseBroken;
     /**
-     * This phone's recogniser doesn't read Opeska's microphone: it opens the microphone itself (with
-     * its tones). Remembered for FEED_RETRY_MS, so the check doesn't cost time at every start.
+     * No speech service on this phone reads Opeska's microphone: Google's opens the microphone itself
+     * (with its tones). Remembered for FEED_RETRY_MS, so the check doesn't cost time at every start.
      */
     private boolean feedBroken;
-    /** Opeska's own microphone (Android 13+), open while listening */
+    /** The phone's speech services, its own choice (null) first: the first one that reads Opeska's microphone is used. */
+    private List<ComponentName> services;
+    private int service;
+    /** the service in use has turned speech into words from Opeska's microphone */
+    private boolean proven;
+    /** it was picked in an earlier run: if it stops working, start again from the phone's own choice */
+    private boolean restored;
+    /** sessions in a row where it noticed speech but had no words */
+    private int wordless;
+    /** Opeska's own microphone, open while listening */
     private MicFeed mic;
     private final Runnable letMicGo = this::closeMic;
     /** says the total and the day's summary aloud */
@@ -118,13 +138,71 @@ public class LekkaSpeechPlugin extends Plugin {
 
     @Override
     public void load() {
-        long at = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(FEED_BROKEN_AT, 0);
+        SharedPreferences prefs = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        long at = prefs.getLong(FEED_BROKEN_AT, 0);
         feedBroken = at > 0 && System.currentTimeMillis() - at < FEED_RETRY_MS;
+        String known = prefs.getString(QUIET_SERVICE, "");
+        proven = known.equals(OWN_CHOICE);
+        for (int i = 1; !known.isEmpty() && i < services().size(); i++) {
+            if (!known.equals(services().get(i).flattenToString())) continue;
+            service = i;
+            proven = true;
+            restored = true;
+        }
     }
 
-    private void feedFailed() {
-        feedBroken = true;
-        getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong(FEED_BROKEN_AT, System.currentTimeMillis()).apply();
+    private List<ComponentName> services() {
+        if (services != null) return services;
+        services = new ArrayList<>();
+        services.add(null);
+        String own = null;
+        try {
+            own = Settings.Secure.getString(getContext().getContentResolver(), "voice_recognition_service");
+        } catch (RuntimeException ignored) {
+            // not told: the phone's choice may then be tried twice, which does no harm
+        }
+        for (ResolveInfo r : getContext().getPackageManager().queryIntentServices(new Intent(RecognitionService.SERVICE_INTERFACE), 0)) {
+            ComponentName c = new ComponentName(r.serviceInfo.packageName, r.serviceInfo.name);
+            // Google's only: the shop's sound goes to no company the privacy policy doesn't name
+            if (r.serviceInfo.exported && c.getPackageName().startsWith("com.google.android.") && !c.equals(own == null ? null : ComponentName.unflattenFromString(own))) services.add(c);
+        }
+        return services;
+    }
+
+    /** The service in use doesn't work with Opeska's microphone: try the next one; after the last, let Google open the microphone. */
+    private void nextService(String why) {
+        dropIdle();
+        note(why);
+        proven = false;
+        wordless = 0;
+        SharedPreferences.Editor e = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(QUIET_SERVICE);
+        if (restored) {
+            restored = false;
+            service = 0;
+        } else if (++service >= services().size()) {
+            service = 0;
+            feedBroken = true;
+            e.putLong(FEED_BROKEN_AT, System.currentTimeMillis());
+        }
+        e.apply();
+    }
+
+    /** What became of each speech service, for Settings → Microphone. */
+    private void note(String what) {
+        ComponentName c = services().get(service);
+        String line = (c == null ? "phone's own" : c.getPackageName()) + " " + what;
+        dlog(line);
+        SharedPreferences prefs = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String old = prefs.getString(TRIED, "");
+        if (!old.contains(line)) prefs.edit().putString(TRIED, old.isEmpty() ? line : old + "; " + line).apply();
+    }
+
+    private void works() {
+        if (proven) return;
+        proven = true;
+        note("works");
+        ComponentName c = services().get(service);
+        getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(QUIET_SERVICE, c == null ? OWN_CHOICE : c.flattenToString()).apply();
     }
 
     @PluginMethod
@@ -133,6 +211,15 @@ public class LekkaSpeechPlugin extends Plugin {
         r.put("available", SpeechRecognizer.isRecognitionAvailable(getContext()));
         r.put("offline", offlineReady && !offlineBroken);
         r.put("onDevice", onDeviceReady && !onDeviceBroken);
+        // for Settings → Microphone: why a phone does or doesn't make tones
+        StringBuilder all = new StringBuilder();
+        for (ComponentName c : services()) all.append(all.length() == 0 ? "" : ", ").append(c == null ? "phone's own" : c.getPackageName());
+        ComponentName used = services().get(service);
+        r.put("phone", Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE);
+        r.put("quiet", !feedBroken);
+        r.put("service", feedBroken || used == null ? "phone's own" : used.getPackageName());
+        r.put("services", all.toString());
+        r.put("tried", getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(TRIED, ""));
         call.resolve(r);
     }
 
@@ -255,60 +342,63 @@ public class LekkaSpeechPlugin extends Plugin {
             probe(lang);
             speaker().prepare(); // the total is said soon after
             session = id;
-            final boolean onDevice = onDeviceReady && !onDeviceBroken && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
-            final boolean offline = !onDevice && offlineReady && !offlineBroken;
+            // Google's start/stop tones: none when the recogniser is fed from Opeska's own microphone
+            // (MicFeed). Never by muting streams: the tones are on the notification channel, so that
+            // changes the phone's ringer and can leave it muted.
+            main.removeCallbacks(letMicGo);
+            if (mic == null) mic = new MicFeed();
+            final MicFeed.Session feed = feedBroken ? null : mic.session();
+            final ComponentName with = feed == null ? null : services().get(service);
+            final boolean onDevice = with == null && onDeviceReady && !onDeviceBroken && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
+            final boolean offline = with == null && !onDevice && offlineReady && !offlineBroken;
 
             // Reuse the recogniser that just finished a phrase: no new service connection, so the
             // next phrase starts listening sooner. A fresh one if it was the other kind or broke.
             boolean reused = false;
             SpeechRecognizer mine;
-            if (idle != null && !reuseBroken && idleOnDevice == onDevice) {
+            if (idle != null && !reuseBroken && idleOnDevice == onDevice && Objects.equals(idleWith, with)) {
                 mine = idle;
                 reused = true;
             } else {
                 dropIdle();
                 mine = onDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                     ? SpeechRecognizer.createOnDeviceSpeechRecognizer(getContext())
-                    : SpeechRecognizer.createSpeechRecognizer(getContext());
+                    : SpeechRecognizer.createSpeechRecognizer(getContext(), with);
             }
             idle = null;
             rec = mine;
-            final Listener l = new Listener(mine, id, onDevice, offline, reused);
+            final Listener l = new Listener(mine, id, onDevice, offline, reused, with);
+            l.feed = feed;
+            l.ownMic = feed != null;
             current = l;
             mine.setRecognitionListener(l);
 
-            Intent intent = intent(lang, interim, max);
+            Intent intent = intent(lang, interim, max, feed == null);
+            if (feed != null) feed.into(intent);
             if (offline) intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !biasing.isEmpty()) {
                 intent.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, biasing);
-            }
-            // Google's start/stop tones: none when the recogniser is fed from Opeska's own microphone
-            // (MicFeed, Android 13+). Never by muting streams: the tones are on the notification
-            // channel, so that changes the phone's ringer and can leave it muted.
-            main.removeCallbacks(letMicGo);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !feedBroken) {
-                if (mic == null) mic = new MicFeed();
-                l.feed = mic.session();
-                if (l.feed != null) l.feed.into(intent);
             }
             try {
                 mine.startListening(intent);
             } catch (RuntimeException e) {
                 // a reused recogniser that is no longer usable: say "no speech" so the web code starts a fresh one
                 reuseBroken |= reused;
+                if (feed != null && !reused) nextService("would not start");
                 destroyLive();
+                if (feedBroken) closeMic();
                 emitError(id, "no-speech");
                 emit("end", id, null);
                 call.resolve();
                 return;
             }
-            dlog("start #" + id + (reused ? " reused" : " new") + (onDevice ? " on-device" : "") + (offline ? " offline" : "") + (l.feed != null ? " own-mic" : "") + " bias=" + biasing.size());
+            dlog("start #" + id + (reused ? " reused" : " new") + (onDevice ? " on-device" : "") + (offline ? " offline" : "") + (feed != null ? " own-mic " + (with == null ? "" : with.getPackageName()) : " LOUD") + " bias=" + biasing.size());
             l.stillAlive();
             call.resolve();
         });
     }
 
-    private Intent intent(String lang, boolean interim, int max) {
+    private Intent intent(String lang, boolean interim, int max, boolean loud) {
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
@@ -316,8 +406,8 @@ public class LekkaSpeechPlugin extends Plugin {
         intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, max);
         intent.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getContext().getPackageName());
         // End the phrase after a short silence (hints: some recognisers keep their own timing).
-        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, COMPLETE_SILENCE_MS);
-        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, POSSIBLY_COMPLETE_SILENCE_MS);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, loud ? LOUD_SILENCE_MS : COMPLETE_SILENCE_MS);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, loud ? LOUD_SILENCE_MS : POSSIBLY_COMPLETE_SILENCE_MS);
         return intent;
     }
 
@@ -345,7 +435,7 @@ public class LekkaSpeechPlugin extends Plugin {
         final String want = lang;
         try {
             final SpeechRecognizer probe = SpeechRecognizer.createSpeechRecognizer(getContext());
-            probe.checkRecognitionSupport(intent(lang, false, 1), main::post, new RecognitionSupportCallback() {
+            probe.checkRecognitionSupport(intent(lang, false, 1, false), main::post, new RecognitionSupportCallback() {
                 @Override
                 public void onSupportResult(RecognitionSupport s) {
                     if (want.equals(probedLang)) offlineReady = has(s.getInstalledOnDeviceLanguages(), want);
@@ -364,7 +454,7 @@ public class LekkaSpeechPlugin extends Plugin {
         if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(getContext())) return;
         try {
             final SpeechRecognizer probe = SpeechRecognizer.createOnDeviceSpeechRecognizer(getContext());
-            probe.checkRecognitionSupport(intent(lang, false, 1), main::post, new RecognitionSupportCallback() {
+            probe.checkRecognitionSupport(intent(lang, false, 1, false), main::post, new RecognitionSupportCallback() {
                 @Override
                 public void onSupportResult(RecognitionSupport s) {
                     if (want.equals(probedLang)) onDeviceReady = has(s.getInstalledOnDeviceLanguages(), want);
@@ -401,12 +491,14 @@ public class LekkaSpeechPlugin extends Plugin {
 
     private void closeMic() {
         main.removeCallbacks(letMicGo);
-        if (mic != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) mic.close();
+        if (mic != null) mic.close();
     }
 
     /** The phrase is over: the microphone stays open a moment for the next one. */
     private void endFeed(Listener l) {
-        if (l == null || l.feed == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return;
+        if (l == null || l.feed == null) return;
+        l.readsOurMic(); // remembered: the pipe closes now
+        if (l.heard && !l.readOurs) l.feed.heardElsewhere();
         l.feed.finish();
         l.feed = null;
         main.removeCallbacks(letMicGo);
@@ -513,15 +605,27 @@ public class LekkaSpeechPlugin extends Plugin {
         private final long startedAt = SystemClock.uptimeMillis();
         private long speechEndedAt;
         private boolean heard;
-        /** Opeska's microphone for this session (Android 13+) */
+        private boolean speech;
+        /** Opeska's microphone for this session; null: the recogniser opens the microphone itself, with tones */
         private MicFeed.Session feed;
+        private boolean ownMic;
+        /** the recogniser was seen reading Opeska's microphone */
+        private boolean readOurs;
+        /** the speech service chosen for this session; null: the phone's own choice */
+        private final ComponentName with;
 
-        Listener(SpeechRecognizer owner, int id, boolean onDevice, boolean offline, boolean reused) {
+        Listener(SpeechRecognizer owner, int id, boolean onDevice, boolean offline, boolean reused, ComponentName with) {
+            this.with = with;
             this.owner = owner;
             this.id = id;
             this.onDevice = onDevice;
             this.offline = offline;
             this.reused = reused;
+        }
+
+        private boolean readsOurMic() {
+            if (!readOurs && feed != null) readOurs = feed.isRead();
+            return readOurs;
         }
 
         private boolean stale() {
@@ -549,15 +653,16 @@ public class LekkaSpeechPlugin extends Plugin {
         public void onReadyForSpeech(Bundle params) {
             if (stale()) return;
             dlog("#" + id + " ready in " + (SystemClock.uptimeMillis() - startedAt) + " ms");
-            emit("audiostart", id, null);
+            JSObject d = new JSObject();
+            d.put("quiet", feed != null);
+            emit("audiostart", id, d);
             // A recogniser that ignores the sound it is given would hear nothing for ever.
             if (feed != null) {
                 main.postDelayed(() -> {
-                    if (stale() || feed == null || heard || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || feed.taken()) return;
-                    dlog("#" + id + " doesn't read Opeska's microphone");
-                    feedFailed();
-                    destroyLive();
-                    closeMic();
+                    if (stale() || feed == null || heard || readsOurMic()) return;
+                    nextService("doesn't read our mic");
+                    destroyLive(); // what was said meanwhile is kept for the next one
+                    if (feedBroken) closeMic();
                     emitError(id, "no-speech");
                     emit("end", id, null);
                 }, FEED_CHECK_MS);
@@ -566,7 +671,9 @@ public class LekkaSpeechPlugin extends Plugin {
 
         @Override
         public void onBeginningOfSpeech() {
-            if (!stale()) emit("speechstart", id, null);
+            if (stale()) return;
+            speech = true;
+            emit("speechstart", id, null);
         }
 
         @Override
@@ -598,6 +705,7 @@ public class LekkaSpeechPlugin extends Plugin {
             // A faster path that doesn't work on this phone: drop it for this run and say only
             // "no speech", so the web code starts a fresh session the normal way (no warning shown).
             boolean langErr = error == 12 || error == 13;
+            boolean own = ownMic;
             if (onDevice && (langErr || error == SpeechRecognizer.ERROR_CLIENT)) {
                 onDeviceBroken = true;
                 name = "no-speech";
@@ -608,13 +716,21 @@ public class LekkaSpeechPlugin extends Plugin {
                 reuseBroken = true;
                 name = "no-speech";
             }
-            if (feed != null && !heard && error == SpeechRecognizer.ERROR_AUDIO) {
-                feedFailed();
-                closeMic();
-                name = "no-speech";
+            if (own && !heard && (!proven || (with != null && langErr))) {
+                boolean silent = error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT;
+                if (silent && speech) wordless++;
+                boolean ignored = silent && lived > 1000 && !readsOurMic();
+                boolean refused = ignored || error == SpeechRecognizer.ERROR_AUDIO || (error == SpeechRecognizer.ERROR_CLIENT && !reused)
+                    // a service that isn't the phone's own choice may lack Kannada or refuse other apps
+                    || (with != null && (wordless >= 3 || !(silent || name.equals("network") && !langErr)));
+                if (refused) {
+                    nextService(ignored ? "doesn't read our mic" : langErr ? "has no Kannada" : "error " + error);
+                    name = "no-speech";
+                }
             }
             dlog("#" + id + " error " + error + " after " + lived + " ms → " + name);
             destroyLive();
+            if (feedBroken) closeMic();
             emitError(id, name);
             emit("end", id, null);
         }
@@ -629,10 +745,15 @@ public class LekkaSpeechPlugin extends Plugin {
             endFeed(this);
             current = null;
             rec = null;
-            if (!reuseBroken && !paused) {
+            // It found words without reading our microphone: it used its own, with tones. Not this one again.
+            boolean ignored = ownMic && !readOurs;
+            if (ignored) nextService("used its own mic");
+            if (feedBroken) closeMic();
+            if (!ignored && !reuseBroken && !paused) {
                 dropIdle();
                 idle = owner;
                 idleOnDevice = onDevice;
+                idleWith = with;
             } else {
                 owner.destroy();
             }
@@ -656,6 +777,7 @@ public class LekkaSpeechPlugin extends Plugin {
                 if (isFinal) emitError(id, "no-speech");
                 return;
             }
+            if (ownMic && !texts.get(0).trim().isEmpty() && readsOurMic()) works();
             JSArray alts = new JSArray();
             for (String t : texts) alts.put(t);
             JSObject d = new JSObject();

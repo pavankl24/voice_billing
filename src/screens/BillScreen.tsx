@@ -4,7 +4,7 @@ import BarcodeLink from "../components/BarcodeLink";
 import NewItemOffer from "../components/NewItemOffer";
 import Scanner from "../components/Scanner";
 import VoiceOrb, { type OrbMode } from "../components/VoiceOrb";
-import { foldAway, useFlipList, useRubberBand } from "../components/feel";
+import { foldAway, useFlipList } from "../components/feel";
 import { Carousel, IconSwap, SwipeRow, useDragReorder } from "../components/fx";
 import { haptic, HoldButton, RollingNumber } from "../components/motion";
 import { Icon, Sheet } from "../components/ui";
@@ -153,7 +153,6 @@ export default function BillScreen({ onOpenSettings }: { onOpenSettings?: (focus
 
   // New lines are added at the bottom: scroll there so the shopkeeper sees them.
   const linesRef = useRef<HTMLDivElement>(null);
-  useRubberBand(linesRef);
   useFlipList(linesRef, session.lines.map((l) => l.id).join());
   const lift = useDragReorder(linesRef, moveLine);
   const lineIds = session.lines.map((l) => l.id).join();

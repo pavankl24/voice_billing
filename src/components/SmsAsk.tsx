@@ -14,9 +14,17 @@ export async function allowPhoneSms(): Promise<boolean> {
 
 /** Once, after the shop is set up: may Opeska send the bills by SMS by itself? */
 export default function SmsAsk() {
-  const asked = useStore((s) => s.settings.phoneSms) !== undefined;
+  const allowed = useStore((s) => s.settings.phoneSms);
+  const asked = allowed !== undefined;
   const [can, setCan] = useState(false);
-  useEffect(() => void canPhoneSms().then(setCan), []);
+  useEffect(
+    () =>
+      void canPhoneSms().then((ok) => {
+        setCan(ok);
+        if (!ok && allowed) updateSettings({ phoneSms: false }); // turned on in a build that could
+      }),
+    [],
+  );
   if (asked || !can) return null;
   return (
     <Dialog title="Send bills by SMS?" ok="Allow" cancel="Not now" onOk={() => void allowPhoneSms()} onClose={() => updateSettings({ phoneSms: false })}>

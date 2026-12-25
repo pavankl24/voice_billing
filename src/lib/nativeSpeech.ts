@@ -11,7 +11,7 @@ type PermState = "granted" | "denied" | "prompt" | "prompt-with-rationale";
 
 interface LekkaSpeechPlugin {
   /** offline / onDevice: this phone recognises the language without the network (learnt after the first start) */
-  available(): Promise<{ available: boolean; offline?: boolean; onDevice?: boolean }>;
+  available(): Promise<{ available: boolean; offline?: boolean; onDevice?: boolean; phone?: string; quiet?: boolean; service?: string; services?: string; tried?: string }>;
   start(o: { id: number; lang: string; interim: boolean; maxAlternatives: number; biasing: string[] }): Promise<void>;
   stop(o: { id: number }): Promise<void>;
   abort(o: { id: number }): Promise<void>;
@@ -39,7 +39,7 @@ function on(event: string, fn: (r: NativeRecognition, d: any) => void) {
 
 function listen() {
   listening ??= Promise.all([
-    on("audiostart", (r) => r.onaudiostart?.()),
+    on("audiostart", (r, d) => r.onaudiostart?.({ quiet: d.quiet })),
     on("speechstart", (r) => r.onspeechstart?.()),
     on("speechend", (r) => r.onspeechend?.()),
     on("level", (r, d) => r.onlevel?.(Number(d.level) || 0)),
@@ -66,7 +66,8 @@ export class NativeRecognition {
   maxAlternatives = 3;
   /** Android 13+: words this shop says most (item names, commands), to help the recogniser */
   biasing: string[] = [];
-  onaudiostart?: () => void;
+  /** quiet: false = the phone's own speech service opened the microphone, with a tone at every start and stop */
+  onaudiostart?: (e?: { quiet?: boolean }) => void;
   onspeechstart?: () => void;
   onspeechend?: () => void;
   onresult?: (e: any) => void;
@@ -136,11 +137,12 @@ export async function askNativeMic(): Promise<"granted" | "denied" | "prompt"> {
 }
 
 /** Can this phone recognise speech offline (pack installed)? Known after the first start; Android 13+ only. */
-export async function nativeSpeechInfo(): Promise<{ offline: boolean; onDevice: boolean }> {
+export async function nativeSpeechInfo(): Promise<{ offline: boolean; onDevice: boolean; about?: string }> {
   if (!isNativeApp) return { offline: false, onDevice: false };
   try {
     const r = await LekkaSpeech.available();
-    return { offline: Boolean(r.offline), onDevice: Boolean(r.onDevice) };
+    const about = `${r.phone}. Speech by ${r.service}, ${r.quiet ? "without tones" : "with tones"}. On this phone: ${r.services}${r.tried ? `. Tried: ${r.tried}` : ""}`;
+    return { offline: Boolean(r.offline), onDevice: Boolean(r.onDevice), about };
   } catch {
     return { offline: false, onDevice: false };
   }

@@ -5,6 +5,7 @@ class FakeRec {
   static all: FakeRec[] = [];
   onresult?: (e: unknown) => void;
   onend?: () => void;
+  onaudiostart?: (e?: { quiet?: boolean }) => void;
   aborted = false;
   constructor() {
     FakeRec.all.push(this);
@@ -13,6 +14,9 @@ class FakeRec {
   stop() {}
   abort() {
     this.aborted = true;
+  }
+  guess(text: string) {
+    this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: text }], { isFinal: false })] });
   }
   hear(text: string) {
     this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: text }], { isFinal: true })] });
@@ -70,6 +74,60 @@ describe("the microphone while Opeska speaks", () => {
     expect(FakeRec.all).toHaveLength(0);
     e.resume();
     expect(FakeRec.all).toHaveLength(1);
+    e.stop();
+  });
+});
+
+describe("a phone whose speech service makes a tone at every start", () => {
+  const run = (quiet: boolean) => {
+    const rested = vi.fn();
+    const heard: string[] = [];
+    const e = new VoiceEngine({ onFinal: (a) => heard.push(a[0]), onInterim: () => {}, onStatus: () => {}, onRest: rested });
+    void e.start();
+    FakeRec.all[0].onaudiostart?.({ quiet });
+    return { e, heard, rested };
+  };
+  const silence = () => {
+    vi.advanceTimersByTime(5000);
+    FakeRec.all.at(-1)!.onend?.();
+    vi.advanceTimersByTime(20000);
+  };
+
+  it("nobody speaks: the mic rests, and a tap starts it again", () => {
+    const { e, rested } = run(false);
+    silence();
+    expect(FakeRec.all).toHaveLength(1); // no second start, so no more tones
+    expect(e.listening).toBe(false);
+    expect(rested).toHaveBeenCalledTimes(1);
+    void e.start();
+    expect(FakeRec.all).toHaveLength(2);
+    e.stop();
+  });
+
+  it("goes on listening after something was said", () => {
+    const { e, heard } = run(false);
+    FakeRec.all[0].hear("2 kg ಸಕ್ಕರೆ");
+    FakeRec.all[0].onend?.();
+    vi.advanceTimersByTime(100);
+    expect(FakeRec.all).toHaveLength(2);
+    expect(heard).toEqual(["2 kg ಸಕ್ಕರೆ"]);
+    e.stop();
+  });
+
+  it("doesn't cut a session short, for that restarts with a tone", () => {
+    const { e } = run(false);
+    FakeRec.all[0].guess("2 kg ಸಕ್ಕರೆ");
+    vi.advanceTimersByTime(1500);
+    expect(FakeRec.all[0].aborted).toBe(false);
+    e.stop();
+  });
+
+  it("a quiet phone listens all the time, as before", () => {
+    const { e, rested } = run(true);
+    silence();
+    expect(FakeRec.all.length).toBeGreaterThan(1);
+    expect(e.listening).toBe(true);
+    expect(rested).not.toHaveBeenCalled();
     e.stop();
   });
 });

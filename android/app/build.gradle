@@ -42,6 +42,8 @@ android {
             }
         }
     }
+    // SMS from the shop's own SIM: never in an APK that is handed out (see the manifest it adds)
+    if (project.hasProperty('phoneSms')) sourceSets.debug.manifest.srcFile 'src/phoneSms/AndroidManifest.xml'
     buildTypes {
         release {
             if (keyFile.exists()) signingConfig = signingConfigs.release // no key yet: the build is unsigned

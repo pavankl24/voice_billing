@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckDraw, IconSwap, More } from "../components/fx";
 import { haptic, ProgressButton, RollingNumber, Segmented } from "../components/motion";
 import { Icon, Sheet, Toggle } from "../components/ui";
@@ -8,7 +8,7 @@ import { keyWords, similarity } from "../lib/kannada";
 import { customerBalance, getState, setState, uid, updateSettings, useStore } from "../lib/store";
 import type { Bill, Payments } from "../lib/types";
 import { indianMobile } from "../lib/phone";
-import { sendPhoneSms } from "../lib/phoneSms";
+import { askPhoneSms, canPhoneSms, openAppSettings, phoneSmsAllowed, sendPhoneSms } from "../lib/phoneSms";
 import { channelsOf, resultText, sendBill, sendsBySim, sendsItself, stillToSend, type Results } from "../lib/sendBill";
 import { canSendMessages, refreshPlan, usePlan } from "../lib/plan";
 import { serverReady } from "../lib/server";
@@ -359,8 +359,13 @@ export function DoneSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
   const [direct] = useState(() => // decided once: using the last message must not change this sheet
     // Opeska can send it by itself: server set up, signed in, messages left, and SMS or WhatsApp on
     serverReady && canSendMessages(plan) && Boolean(user) && user?.via !== "demo" && !bill.practice && channelsOf(state).length > 0);
-  /** the SMS goes from this phone's SIM, without opening the SMS app */
-  const bySim = !direct && Boolean(state.settings.phoneSms) && !bill.practice;
+  /** the SMS can go from this phone's SIM, without opening the SMS app */
+  const [sim, setSim] = useState(Boolean(state.settings.phoneSms));
+  useEffect(() => void canPhoneSms().then(setSim), []);
+  const bySim = !direct && sim && !bill.practice;
+  /** the shopkeeper (or the phone) said no to SMS */
+  const [refused, setRefused] = useState(false);
+  const closed = useRef(false);
   const [sending, setSending] = useState(false);
   const [results, setResults] = useState<Results>({});
   const [sent, setSent] = useState<{ ok: boolean; text: string } | null>(null);
@@ -373,6 +378,14 @@ export function DoneSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
     }
   };
 
+  /** Asks for the SMS permission first when it is missing. False when it wasn't given. */
+  const maySend = async () => {
+    if (!bySim || (await phoneSmsAllowed())) return true;
+    const ok = await askPhoneSms();
+    updateSettings({ phoneSms: ok });
+    setRefused(!ok);
+    return ok;
+  };
   const send = async () => {
     setSending(true);
     setSent(null);
@@ -390,9 +403,19 @@ export function DoneSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
     if (direct && plan?.on && user) void refreshPlan(user.uid); // messages left
     // the sheet may be closed by now: say it there too when the bill didn't go
     if (!result.ok) toast({ kind: "warn", text: `Bill for ${customer?.name ?? phone}: ${result.text}` });
+    else if (closed.current) toast({ kind: "ok", text: `Bill sent to ${customer?.name ?? phone}` });
+  };
+  const canSend = (bySim || (direct && left.length > 0)) && !sending && !sent?.ok && Boolean(indianMobile(phone));
+  /** One tap: the bill goes to the customer by itself while the next one starts. */
+  const sendAndNext = async () => {
+    if (!(await maySend())) return;
+    if (bySim && !state.settings.phoneSms) updateSettings({ phoneSms: true });
+    closed.current = true;
+    void send();
+    onClose();
   };
   useEffect(() => {
-    if (!(bySim ? sendsBySim(bill, customer) : direct && sendsItself(bill, customer)) || autoSent.has(bill.id)) return;
+    if (!(!direct && state.settings.phoneSms ? sendsBySim(bill, customer) : direct && sendsItself(bill, customer)) || autoSent.has(bill.id)) return;
     autoSent.add(bill.id);
     void send();
   }, []);
@@ -410,7 +433,7 @@ export function DoneSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
         )}
       </div>
       <div className="stack">
-        <label className="lbl" style={{ margin: 0 }}>{sent?.ok ? "Bill sent to" : "Customer's mobile number"}</label>
+        <label className="lbl" style={{ margin: 0 }}>{sent?.ok ? "Bill sent to" : "Customer's mobile number, to send the bill"}</label>
         <input className="field" inputMode="tel" placeholder="10-digit number" value={phone} disabled={sending} onChange={(e) => {
           setPhone(e.target.value);
           setResults({}); // another number: nothing has gone to it yet
@@ -418,10 +441,14 @@ export function DoneSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
         }} />
         {(direct || bySim) && (
           <>
-            <button type="button" className="btn ok block" disabled={sending || Boolean(sent?.ok) || (direct && !left.length) || !indianMobile(phone)} onClick={() => void send()}>
-              {sending ? "Sending…" : sent?.ok ? "Bill sent" : bySim ? "Send bill by SMS" : "Send bill"}
-            </button>
+            {sending && <div className="note" role="status">Sending the bill…</div>}
             {sent && <div className={`note ${sent.ok ? "" : "warn"}`} role="status">{sent.text}{!sent.ok && <div className="small">You can also send it from your own phone, below.</div>}</div>}
+            {refused && (
+              <div className="note warn" role="alert">
+                SMS is not allowed for Opeska, so the bill was not sent. In the phone's settings tap Permissions, then SMS, then Allow.
+                <button type="button" className="btn block" style={{ marginTop: 8 }} onClick={openAppSettings}>Open phone settings</button>
+              </div>
+            )}
             {customer && (
               <Toggle
                 on={bySim ? customer.autoBill !== false : Boolean(customer.autoBill)}
@@ -438,8 +465,9 @@ export function DoneSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
         {!direct && serverReady && customer?.autoBill && !canSendMessages(plan) && !bill.practice && (
           <div className="note warn">No messages left, so {customer.name}'s bill didn't go by itself. Buy more in Settings → your plan, or send it below.</div>
         )}
+        {canSend && <button className="btn primary block next-bill" onClick={() => void sendAndNext()}>{bySim ? "Send SMS and next bill" : "Send and next bill"}</button>}
         {(!direct || (sent && !sent.ok)) && <div className="row">
-          {!bySim && <a
+          {(!bySim || refused) && <a
             className={`btn grow ${okPhone ? "" : "disabled-link"}`}
             href={okPhone ? smsLink(smsText(bill, state), phone) : undefined}
             onClick={rememberPhone}
@@ -456,7 +484,7 @@ export function DoneSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
             {bySim ? "Send on WhatsApp too" : "WhatsApp"}
           </a>
         </div>}
-        <button className="btn primary block next-bill" onClick={onClose}>Next bill</button>
+        <button className={`btn block next-bill ${canSend ? "" : "primary"}`} onClick={onClose}>{canSend ? "Next bill without sending" : "Next bill"}</button>
         <More label="Print, how SMS works">
           <div className="small muted">{direct ? "Opeska sends the bill from its own number. A bill is never sent twice to the same number." : bySim ? "The SMS goes from this phone's SIM. WhatsApp opens with the bill ready, because WhatsApp lets only registered businesses send by themselves." : "SMS works on every phone, even without WhatsApp. Your phone's SMS app opens with the bill ready; you press send."}</div>
           <button className="btn block" onClick={() => printBill(billText(bill, state))}>Print</button>

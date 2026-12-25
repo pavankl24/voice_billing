@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Test build only: bills by SMS from the shop's own SIM (SmsPlugin). Google Play doesn't allow this permission for a billing app. -->
+<!-- Only with `gradlew assembleDebug -PphoneSms`: bills by SMS from the shop's own SIM (SmsPlugin). Google Play Protect blocked
+     an APK with this permission when it was sent by WhatsApp (1.0.4), and Google Play doesn't allow it for a billing app. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.SEND_SMS" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />

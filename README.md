@@ -294,6 +294,4 @@ Planned work:
 - Integrate the self-hosted speech server and speaker verification into the app.
 - Improve Kannada recognition accuracy on natural counter speech (alternative models,
   fine-tuning on recorded shop audio).
-- Continuous microphone capture in the Android app (removes the recogniser's start and
-  stop tones).
 - Automatic khata reminders through Opeska's server.

@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type TouchEvent as RTouchEvent } from "react";
+import { createPortal, flushSync } from "react-dom";
 import { useBackCloses } from "../lib/backButton";
 import { haptic, reducedMotion } from "./base";
-import { useRubberBand, useStage } from "./feel";
+import { useStage } from "./feel";
 
 
 /** A panel from the bottom for one job. Tapping outside, or Back, closes it. Drawn at the top of the page (portal). */
@@ -17,20 +17,67 @@ export function Sheet({ onClose, children, title, from, className = "" }: {
 }) {
   const full = /\bfull\b/.test(className);
   const ref = useRef<HTMLDivElement>(null);
+  const bg = useRef<HTMLDivElement>(null);
+  const leaving = useRef(false);
+  const [far, near] = full ? ["translateX(100%)", "translateX(0)"] : ["translateY(100%)", "translateY(0)"];
+  /** Slides out the way it came, then closes. (A sheet that can't be closed comes back.) */
+  const leave = (fromY = 0) => {
+    const el = ref.current;
+    if (leaving.current) return;
+    if (!el || reducedMotion()) return onClose();
+    leaving.current = true;
+    const opts = { duration: 180, easing: "cubic-bezier(.4,0,1,1)", fill: "forwards" as const };
+    const out = [el.animate([{ transform: fromY ? `translateY(${fromY}px)` : near }, { transform: far }], opts)];
+    if (bg.current) out.push(bg.current.animate([{ backgroundColor: getComputedStyle(bg.current).backgroundColor }, { backgroundColor: "transparent" }], opts));
+    setTimeout(() => {
+      flushSync(onClose);
+      leaving.current = false;
+      out.forEach((a) => a.cancel());
+      if (el.isConnected) el.style.transform = "";
+    }, 180);
+  };
   useStage(true);
-  const noBand = useRef<HTMLDivElement>(null); // a page scrolls inside itself
-  useRubberBand(full ? noBand : ref);
-  useBackCloses(onClose);
+  useBackCloses(leave);
 
-  // a short slide up; what was tapped gets the focus back when the sheet closes
+  // what was tapped gets the focus back when the sheet closes
   useLayoutEffect(() => {
     const opener = from;
-    if (!reducedMotion()) ref.current?.animate([{ transform: full ? "translateX(40px)" : "translateY(32px)", opacity: 0.4 }, { transform: "none", opacity: 1 }], { duration: 170, easing: "ease-out" });
+    if (!reducedMotion()) ref.current?.animate([{ transform: far }, { transform: near }], { duration: 240, easing: "cubic-bezier(0,0,.2,1)" });
     return () => opener?.isConnected ? opener.focus({ preventScroll: true }) : undefined;
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // a page also goes back when a finger pulls it to the right from its left edge
-  const pull = useRef({ x: -1, y: 0 });
+  // a sheet follows the finger down, from its handle or when its content is at the top
+  const drag = useRef({ y: 0, x: 0, at: 0, d: 0, on: false, dead: true });
+  const onTouchStart = (e: RTouchEvent) => {
+    const t = e.touches[0];
+    const field = (e.target as Element).closest("input, textarea, select, .swipe, .hold, [data-no-drag]");
+    drag.current = { y: t.clientY, x: t.clientX, at: e.timeStamp, d: 0, on: false, dead: e.touches.length > 1 || Boolean(field) || (ref.current?.scrollTop ?? 0) > 0 };
+  };
+  const onTouchMove = (e: RTouchEvent) => {
+    const g = drag.current;
+    if (g.dead || !ref.current) return;
+    const dy = e.touches[0].clientY - g.y;
+    if (!g.on) {
+      if (Math.abs(dy) < 8 && Math.abs(e.touches[0].clientX - g.x) < 8) return;
+      if (dy < Math.abs(e.touches[0].clientX - g.x)) return void (g.dead = true); // up or sideways: not ours
+      g.on = true;
+      g.y = e.touches[0].clientY;
+      return;
+    }
+    g.d = Math.max(0, dy);
+    ref.current.style.transform = `translateY(${g.d}px)`;
+  };
+  const onTouchEnd = (e: RTouchEvent) => {
+    const g = drag.current;
+    const el = ref.current;
+    if (!g.on || !el) return;
+    g.on = false;
+    g.dead = true;
+    if (g.d > el.offsetHeight * 0.3 || (g.d > 40 && g.d / (e.timeStamp - g.at) > 0.6)) return leave(g.d);
+    el.animate([{ transform: `translateY(${g.d}px)` }, { transform: near }], { duration: 160, easing: "ease-out" });
+    el.style.transform = "";
+  };
+
   if (full) {
     return createPortal(
       <div
@@ -39,15 +86,9 @@ export function Sheet({ onClose, children, title, from, className = "" }: {
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        onTouchStart={(e) => (pull.current = { x: e.touches[0].clientX < 28 ? e.touches[0].clientX : -1, y: e.touches[0].clientY })}
-        onTouchEnd={(e) => {
-          const { x, y } = pull.current;
-          const t = e.changedTouches[0];
-          if (x >= 0 && t.clientX - x > 90 && Math.abs(t.clientY - y) < 60) onClose();
-        }}
       >
         <header className="page-head">
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Back"><Icon.back /></button>
+          <button type="button" className="icon-btn" onClick={() => leave()} aria-label="Back"><Icon.back /></button>
           <h2>{title}</h2>
         </header>
         <div className="page-body">{children}</div>
@@ -57,8 +98,8 @@ export function Sheet({ onClose, children, title, from, className = "" }: {
   }
 
   return createPortal(
-    <div className="sheet-bg" onClick={onClose}>
-      <div ref={ref} className={`sheet ${className}`} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={title}>
+    <div ref={bg} className="sheet-bg" onClick={() => leave()}>
+      <div ref={ref} className={`sheet ${className}`} onClick={(e) => e.stopPropagation()} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchEnd} role="dialog" aria-modal="true" aria-label={title}>
         <div className="grab" aria-hidden />
         {title && (
           <h2>

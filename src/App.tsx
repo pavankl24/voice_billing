@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
 import { EarMark } from "./components/Logo";
 import MicBanner, { useMicState } from "./components/MicBanner";
-import { bump, calm, useRubberBand } from "./components/feel";
+import { bump, calm } from "./components/feel";
 import SmsAsk from "./components/SmsAsk";
 import ThemeDialog, { THEME_NAMES } from "./components/ThemeDialog";
 import { IconSwap, MessageBar } from "./components/fx";
@@ -24,7 +24,7 @@ import { isUntouchedStarter, shopTypesOf } from "./lib/shopSetup";
 import { getState, updateSettings, useStore } from "./lib/store";
 import type { Bill } from "./lib/types";
 import type { ShopType } from "./data/packs";
-import { useThemeMode } from "./lib/theme";
+import { setHeaderOnTop, useThemeMode } from "./lib/theme";
 import { isValidUpiId } from "./lib/upi";
 import { autoListen, setVoiceContext, toast, useVoice, voiceContext } from "./lib/voiceController";
 import BillScreen from "./screens/BillScreen";
@@ -57,6 +57,7 @@ const backStep = { current: () => false };
 
 function Gate() {
   const { user, loading } = useAuth();
+  useEffect(() => setHeaderOnTop(loading || Boolean(user)), [loading, user]);
   // before the main screens are up (login): Back closes a sheet or leaves the app
   useBackButton(() => (!user ? closeTop() : backStep.current()));
   return (
@@ -102,7 +103,11 @@ function Main() {
   const [tabCalm, setTabCalm] = useState(() => calm("tab", { fresh: 6, settled: 120 }));
   const [tabDir, setTabDir] = useState<"r" | "l">("r");
   const mainRef = useRef<HTMLElement>(null);
-  useRubberBand(mainRef, tab);
+  // each tab comes back where it was left
+  const scrolls = useRef<Partial<Record<Tab, number>>>({});
+  useLayoutEffect(() => {
+    if (mainRef.current) mainRef.current.scrollTop = scrolls.current[tab] ?? 0;
+  }, [tab]);
 
   // The microphone follows the open tab: Bill and Items listen all the time (Bill for
   // items, Items for prices and new items). While a bill is open, the
@@ -220,6 +225,7 @@ function Main() {
       <main
         key={tab}
         ref={mainRef}
+        onScroll={(e) => e.target === e.currentTarget && (scrolls.current[tab] = e.currentTarget.scrollTop)}
         className={`tab-in from-${tabDir} ${tab === "bill" && !inReview ? "grow" : "screen"}`}
         style={{ minHeight: 0, "--calm": tabCalm } as CSSProperties}
       >

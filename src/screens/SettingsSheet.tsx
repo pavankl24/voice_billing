@@ -20,6 +20,7 @@ import { usePlan, voiceBillsLeft } from "../lib/plan";
 import { serverReady } from "../lib/server";
 import type { ParcelSetting } from "../lib/types";
 import { useSyncStatus } from "../lib/syncStatus";
+import { nativeSpeechInfo } from "../lib/nativeSpeech";
 import { canPhoneSms } from "../lib/phoneSms";
 import { SHOP_TYPES } from "../data/packs";
 import { useThemeMode } from "../lib/theme";
@@ -142,6 +143,8 @@ function MicCheck() {
     const t = setInterval(() => tick((n) => n + 1), 500);
     return () => clearInterval(t);
   }, []);
+  const [about, setAbout] = useState<string>();
+  useEffect(() => void nativeSpeechInfo().then((i) => setAbout(i.about)), [voice.status]);
   const events = engine.recentEvents().slice(0, 8);
   const ago = (at: number) => {
     const s = Math.round((Date.now() - at) / 1000);
@@ -165,7 +168,8 @@ function MicCheck() {
           ))}
         </div>
       )}
-      <div className="small muted">Speak and watch: “speech started” then “heard: …” should appear. If nothing changes, reload the page.</div>
+      <div className="small muted">Speak and watch: “speech started” then “heard: …” should appear.</div>
+      {about && <div className="small muted">{about}</div>}
     </div>
   );
 }
@@ -413,7 +417,7 @@ function Sending({ onClose }: { onClose: () => void }) {
       </div>
       {!serverReady && (
         <p className="muted small">
-          WhatsApp opens with the bill ready and you press send. WhatsApp lets only registered business numbers send by themselves.
+          {phoneSms ? "WhatsApp opens" : "SMS and WhatsApp open"} with the bill ready and you press send. Sending without a tap starts when Opeska's own message service is set up.
         </p>
       )}
     </Sheet>

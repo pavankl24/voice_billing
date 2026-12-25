@@ -10,6 +10,7 @@
 // motion, the switch is instant. This module also keeps the status-bar colour
 // (<meta name="theme-color">) in step with the header, and tells canvas drawings (the voice
 // orb) to re-read their colours.
+import { Capacitor, registerPlugin } from "@capacitor/core";
 import { useSyncExternalStore } from "react";
 
 /** Fired on window whenever the look switches between day and night. */
@@ -49,7 +50,24 @@ export function useThemeMode(): ThemeMode {
   );
 }
 
+/** the dark header is behind the phone's clock (every screen but the login) */
+let headerOnTop = true;
+export function setHeaderOnTop(v: boolean) {
+  headerOnTop = v;
+  phoneBars();
+}
+
+const Bars = registerPlugin<{ set(o: { top: string; bottom: string }): Promise<void> }>("OpeskaBars");
+/** The strips behind the clock and the Back / Home buttons (BarsPlugin.java also picks readable icons). */
+function phoneBars() {
+  if (!Capacitor.isNativePlatform()) return;
+  const css = getComputedStyle(document.documentElement);
+  const color = (name: string) => css.getPropertyValue(name).trim();
+  void Bars.set({ top: color(headerOnTop ? "--head-bg" : "--bg"), bottom: color(headerOnTop ? "--tab-bg" : "--bg") }).catch(() => {});
+}
+
 function syncStatusBar() {
+  phoneBars();
   const color = getComputedStyle(document.documentElement).getPropertyValue("--head-bg").trim();
   if (!color) return;
   // one live tag (the static light/dark pair in index.html is only for before this runs)
